@@ -82,16 +82,18 @@ function addText(stack, text, font, color, lines = 1) {
   return t;
 }
 
-function section(w, label, items, empty, size) {
-  addText(w, label.toUpperCase(), Font.semiboldSystemFont(size - 4), C.namib);
-  w.addSpacer(4);
-  if (!items.length) { addText(w, empty, Font.systemFont(size - 2), C.muted, 2); return; }
-  for (const it of items) {
+// A heading and up to 3 items. `lines` = how many lines a long title may wrap to.
+function section(w, label, items, empty, size, lines = 1) {
+  addText(w, label.toUpperCase(), Font.semiboldSystemFont(size - 3), C.namib);
+  w.addSpacer(5);
+  if (!items.length) { addText(w, empty, Font.systemFont(size - 1), C.muted, 3); return; }
+  for (const it of items.slice(0, 3)) {
     const row = w.addStack();
-    row.centerAlignContent();
-    addText(row, it.done ? '✓  ' : '•  ', Font.semiboldSystemFont(size), it.done ? C.navy : C.namib);
-    addText(row, it.title, Font.systemFont(size), it.done ? C.muted : C.ink, 1);
-    w.addSpacer(3);
+    row.topAlignContent();
+    addText(row, it.done ? '✓ ' : '• ', Font.semiboldSystemFont(size), it.done ? C.navy : C.namib);
+    const t = addText(row, it.title, Font.systemFont(size), it.done ? C.muted : C.ink, lines);
+    t.minimumScaleFactor = 0.85;
+    w.addSpacer(4);
   }
 }
 
@@ -142,12 +144,30 @@ async function build() {
     addText(w, data.error, Font.systemFont(13), C.muted, 4);
     return w;
   }
-  const size = family === 'small' ? 13 : 14;
   const showWeek = param !== 'today';
   const showToday = param === 'today' || (param !== 'week' && family !== 'small');
-  if (showWeek) section(w, 'This week', week.map((title) => ({ title })), 'Set your 3 in the weekly reset', size);
-  if (showWeek && showToday) w.addSpacer(10);
-  if (showToday) section(w, "Today's 3", picks, 'Not shaped yet — open to choose', size);
+  const weekItems = week.map((title) => ({ title }));
+  const weekEmpty = 'Set your 3 in the weekly reset';
+  const todayEmpty = 'Not chosen yet — tap to open';
+
+  if (family === 'medium' && showWeek && showToday) {
+    // Side by side: This week | Today's 3
+    w.setPadding(14, 14, 12, 14);
+    const row = w.addStack();
+    row.topAlignContent();
+    const left = row.addStack(); left.layoutVertically();
+    section(left, 'This week', weekItems, weekEmpty, 13, 2);
+    row.addSpacer(14);
+    const right = row.addStack(); right.layoutVertically();
+    section(right, "Today's 3", picks, todayEmpty, 13, 2);
+    w.addSpacer();
+    return w;
+  }
+  const size = family === 'small' ? 13 : 14;
+  const lines = family === 'small' ? 2 : 1;
+  if (showWeek) section(w, 'This week', weekItems, weekEmpty, size, lines);
+  if (showWeek && showToday) w.addSpacer(12);
+  if (showToday) section(w, "Today's 3", picks, todayEmpty, size, lines);
   w.addSpacer();
   return w;
 }
