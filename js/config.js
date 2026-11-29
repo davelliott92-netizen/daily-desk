@@ -41,6 +41,7 @@ export const CATEGORY_COLOURS = ['namib', 'sage', 'ochre', 'navy', 'grey', 'plum
 export const DEFAULT_SETTINGS = {
   appearance: 'auto',           // 'auto' | 'day' | 'night'
   skin: 'paper',                // theme: 'paper' | 'gallery' | 'biennale' | 'signal'
+  appIcon: 'paper',             // Home Screen icon (same four names; applies when re-added)
   showIdeas: true,              // show the Ideas column on the Board
   busyMode: false,
   busyMustCount: 3,             // how many Musts Busy mode shows before "+N more"

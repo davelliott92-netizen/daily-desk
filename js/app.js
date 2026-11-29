@@ -10,7 +10,7 @@ import { startSync } from './sync.js';
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const S = () => store.get().settings;
-const APP_VERSION = '2.1.0';
+const APP_VERSION = '2.2.0';
 
 // ── Per-device view preferences (not synced) ─────────────────
 const UI_KEY = 'dailydesk.ui';
@@ -727,6 +727,23 @@ function viewSettings() {
   </section>
 
   <section class="settings-block">
+    <div class="label">App icon</div>
+    <div class="icon-picks" role="radiogroup" aria-label="App icon">
+      ${Object.entries(THEMES).map(([key, th]) => `<button type="button" role="radio" aria-checked="${iconOf() === key}" class="icon-pick ${iconOf() === key ? 'on' : ''}" data-action="app-icon" data-id="${key}">
+        <img src="icons/${key}/icon.svg" alt="" width="56" height="56"><span>${esc(th.label)}</span></button>`).join('')}
+    </div>
+    <details class="howto">
+      <summary>How to change the Home Screen icon</summary>
+      <ol>
+        <li>Choose an icon above.</li>
+        <li>Press and hold the Desk tile on your Home Screen → <b>Remove App</b> → <b>Remove from Home Screen</b>.</li>
+        <li>Open the app's address in Safari → Share → <b>Add to Home Screen</b>. The preview shows your new icon.</li>
+      </ol>
+      <p>Your tasks are synced, so nothing is lost. iPhone saves the icon when the tile is added, which is why this step is needed.</p>
+    </details>
+  </section>
+
+  <section class="settings-block">
     <div class="label">Appearance</div>
     <div class="seg" role="radiogroup" aria-label="Appearance" style="--n:3">
       ${[['auto', 'Auto'], ['day', 'Day'], ['night', 'Night']].map(([v, l]) => `<button type="button" role="radio" aria-checked="${s.appearance === v}" class="${s.appearance === v ? 'on' : ''}" data-action="appearance" data-id="${v}">${l}</button>`).join('')}
@@ -1047,6 +1064,17 @@ function effectiveTheme() {
   return a === 'auto' ? (darkQuery.matches ? 'night' : 'day') : a;
 }
 const skinOf = () => (THEMES[S().skin] ? S().skin : 'paper');
+const iconOf = () => (THEMES[S().appIcon] ? S().appIcon : 'paper');
+
+// The Home Screen icon. iPhone reads these links when you tap "Add to Home
+// Screen", so a new choice shows after removing and re-adding the tile.
+function applyIcon() {
+  const k = iconOf();
+  const set = (id, href) => { const el = $(id); if (el && el.getAttribute('href') !== href) el.setAttribute('href', href); };
+  set('#app-icon', `icons/${k}/apple-touch-icon.png`);
+  set('#app-favicon', `icons/${k}/icon.svg`);
+  set('#app-manifest', `manifest-${k}.webmanifest`);
+}
 function applyTheme() {
   const root = document.documentElement;
   const skin = skinOf();
@@ -1056,6 +1084,7 @@ function applyTheme() {
   const fonts = THEMES[skin].fonts;
   const link = $('#skin-fonts');
   if (fonts && link.getAttribute('href') !== fonts) link.setAttribute('href', fonts);
+  applyIcon();
   const mode = THEMES[skin][effectiveTheme() === 'night' ? 'night' : 'day'];
   document.querySelectorAll('meta[name=theme-color]').forEach((m) => m.setAttribute('content', mode.hero || mode.bg));
 }
@@ -1187,6 +1216,7 @@ document.addEventListener('click', (e) => {
     case 'go': location.hash = id; break;
     case 'appearance': store.updateSettings({ appearance: id }); break;
     case 'skin': store.updateSettings({ skin: id }); toast(`${THEMES[id].label} theme`); break;
+    case 'app-icon': store.updateSettings({ appIcon: id }); toast(`${THEMES[id].label} icon chosen — re-add the tile to see it`); break;
     case 'sugg-expand': setUi({ suggExpanded: true }); break;
     case 'sugg-accept': {
       const x = store.get().suggestions[id];

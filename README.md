@@ -112,6 +112,13 @@ Day / Night / Auto still apply, and the layout never changes.
 | **Biennale** | Ultramarine field with coral, deep oxblood at night | Hanken Grotesk + DM Mono |
 | **Signal** | Safety-orange header, condensed capitals, serif text | Barlow Condensed + Source Serif 4 |
 
+**App icon:** choose one of four tick icons in **Settings → App icon**.
+iPhone saves a Home Screen icon only when the tile is added, so after choosing:
+1. Remove the Desk tile.
+2. In Safari, use **Add to Home Screen** again.
+
+Icons live in `icons/<theme>/`, with a matching `manifest-<theme>.webmanifest`.
+
 Theme colours live at the bottom of `css/app.css` (search for the theme
 name). The Settings tiles, the status-bar colour and the widget use the copies
 in `js/config.js` (`THEMES`). The Home Screen widget follows the chosen theme.
