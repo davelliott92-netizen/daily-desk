@@ -28,3 +28,9 @@ export function friendly(s) {
   if (n > 1 && n < 7) return d.toLocaleDateString('en-GB', { weekday: 'short' });
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }
+
+// Monday of the week containing date s
+export function mondayOf(s) {
+  const dow = (parseYmd(s).getDay() + 6) % 7;
+  return addDays(s, -dow);
+}

@@ -362,6 +362,99 @@ section { display: flex; flex-direction: column; gap: 8px; }
   .sheet-body { padding: 24px; }
 }
 
+/* ── Daily rhythm (v2) ─────────────────────────────────────── */
+.icon-btn.active { background: var(--navy-tint); color: var(--navy); border-color: transparent; }
+.link { border: 0; background: none; color: var(--navy); font-size: 13px; padding: 4px 0 4px 10px; min-height: 32px; }
+.head-right { display: inline-flex; align-items: baseline; gap: 4px; }
+
+.habits-slim .habit-row { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -20px; padding: 0 20px 2px; }
+.habits-slim .habit-row::-webkit-scrollbar { display: none; }
+.habits-slim .habit { flex: 0 0 auto; min-height: 36px; padding: 0 12px; border-radius: 18px; white-space: nowrap; }
+
+.nudge { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 10px 10px 14px; border-radius: 12px; background: var(--sunken); font-size: 14px; }
+.nudge-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+.nudge.quiet { background: none; border: 1px dashed var(--line); color: var(--muted); }
+.week-focus { font-size: 14px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+
+.pick-btn { width: 40px; height: 44px; flex: 0 0 auto; border: 0; background: none; color: var(--line); display: grid; place-items: center; padding: 0; }
+.row .pick-btn { margin-right: -8px; }
+.pick-btn svg { width: 19px; height: 19px; }
+.pick-btn:not(.on) { color: var(--muted); opacity: 0.55; }
+.pick-btn.on { color: var(--namib); opacity: 1; }
+.pick-btn.on svg { fill: currentColor; }
+.row-step { font-size: 13px; color: var(--navy); }
+.empty-pick { width: 100%; text-align: left; border: 1.5px dashed var(--line); background: none; border-radius: var(--radius); padding: 16px; color: var(--muted); font-size: 14px; margin-top: 6px; }
+.win { color: var(--navy); font-size: 14px; padding: 10px 0; }
+.disclosure { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; padding: 8px 0; min-height: 44px; text-align: left; }
+.disclosure .count { margin-left: auto; }
+.chev { color: var(--muted); font-size: 20px; line-height: 1; transition: transform 0.15s; }
+.chev.open { transform: rotate(90deg); }
+.else .list { gap: 0; }
+
+/* Shape my day */
+.shape { gap: 12px; }
+.shape-title { margin: 6px 0 0; font-size: 24px; font-weight: 600; letter-spacing: -0.01em; }
+.shape-count { font-family: var(--mono); font-size: 12px; color: var(--navy); }
+.shape-list { display: flex; flex-direction: column; gap: 8px; }
+.shape-row { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px 14px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); min-height: 56px; }
+.shape-row.on { border-color: var(--navy); background: var(--navy-tint); }
+.shape-box { width: 22px; height: 22px; flex: 0 0 auto; border-radius: 7px; border: 1.5px solid var(--muted); display: grid; place-items: center; color: var(--on-navy); }
+.shape-row.on .shape-box { background: var(--navy); border-color: var(--navy); }
+.shape-box svg { width: 14px; height: 14px; }
+.shape-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.btn.wide { width: 100%; height: 50px; font-size: 16px; margin-top: 6px; }
+
+/* Rituals: weekly reset + close the day */
+.back { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--muted); font-size: 14px; padding: 6px 0; min-height: 44px; }
+.back svg { width: 18px; height: 18px; }
+.ritual-head { display: flex; flex-direction: column; gap: 6px; }
+.step-dots { display: flex; gap: 6px; }
+.step-dots span { width: 24px; height: 4px; border-radius: 2px; background: var(--line); }
+.step-dots span.on { background: var(--navy); }
+.reset-card { padding: 20px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.row-title.big { font-size: 19px; font-weight: 500; }
+.reset-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.date-btn { position: relative; overflow: hidden; }
+.date-btn input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+.habit-week { display: grid; grid-template-columns: 110px 1fr; gap: 10px; align-items: center; }
+.habit-week .habit-name { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.week-days { display: grid; grid-template-columns: 110px repeat(7, minmax(0, 1fr)); gap: 3px 10px; font-size: 11px; color: var(--muted); text-align: center; }
+.week-days::before { content: ''; }
+.week-days span { display: block; }
+.ritual-done { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; padding-top: 18vh; }
+.ritual-done > svg { width: 44px; height: 44px; color: var(--navy); }
+.ritual-done.night > svg { color: var(--namib); }
+.done-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.done-list li { display: flex; gap: 8px; align-items: center; color: var(--muted); }
+.done-list svg { width: 14px; height: 14px; color: var(--navy); flex: 0 0 auto; }
+.close-row { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
+.close-title { font-size: 15px; }
+.close-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.pill { font-size: 11px; padding: 2px 6px; border-radius: 5px; background: var(--navy-tint); color: var(--navy); white-space: nowrap; }
+
+/* Steps in the task editor */
+.tip { font-size: 13px; color: var(--navy); background: var(--navy-tint); padding: 8px 10px; border-radius: 8px; }
+.steps { display: flex; flex-direction: column; }
+.step-row { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line-soft); }
+.check.mini { width: 40px; height: 40px; margin-left: -10px; }
+.check.mini::before { width: 18px; height: 18px; }
+.step-text { flex: 1 1 auto; font-size: 15px; }
+.step-text.done { text-decoration: line-through; color: var(--muted); }
+.step-add { display: flex; gap: 6px; align-items: center; }
+.step-add input { flex: 1 1 auto; min-height: 40px !important; }
+
+/* Settings controls */
+input.num, .toggle-row select { width: 72px; height: 36px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); font-size: 16px; }
+.toggle-row select { width: auto; }
+
+/* Keep the date on one line beside the header buttons */
+.view-today .head h1 { white-space: nowrap; font-size: clamp(22px, 6.4vw, 30px); }
+.view-today .head-actions { gap: 6px; flex-shrink: 0; }
+@media (max-width: 420px) {
+  .view-today .head-actions .icon-btn { width: 40px; height: 40px; }
+  .view-today .head-actions .btn { height: 40px; padding: 0 11px; }
+}
+
 /* ── Swipe to delete ──────────────────────────────────────── */
 .swipe { position: relative; overflow: hidden; border-radius: var(--radius); }
 .list .swipe, .swipe:has(> .swipe-body > .row) { border-radius: 0; }

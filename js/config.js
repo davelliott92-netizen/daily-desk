@@ -46,6 +46,11 @@ export const DEFAULT_SETTINGS = {
   hideWorkOutsideHours: true,
   workHours: { days: [1, 2, 3, 4, 5], start: 9, end: 17 }, // 0 = Sunday
   habitCap: 6,
+  // Daily rhythm
+  dayPickCount: 3,              // size of "Today's 3" (the closed list)
+  shutdownHour: 19,             // offer "Close the day" from this hour (null = off)
+  resetDay: 0,                  // weekly reset day, 0 = Sunday
+  lastReset: null,
   habits: [
     { id: 'strength', name: 'Strength', core: false },
     { id: 'cardio', name: 'Cardio', core: false },

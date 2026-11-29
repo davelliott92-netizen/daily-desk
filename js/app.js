@@ -4,20 +4,22 @@
 import * as store from './store.js';
 import { COLUMNS, PRIORITIES, CATEGORY_COLOURS, firebaseConfig } from './config.js';
 import { parseQuick } from './parse.js';
-import { today, addDays, friendly, diffDays, ymd, parseYmd } from './dates.js';
+import { today, addDays, friendly, diffDays, ymd, parseYmd, mondayOf } from './dates.js';
 import { startSync } from './sync.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const S = () => store.get().settings;
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '2.0.0';
 
 // ── Per-device view preferences (not synced) ─────────────────
 const UI_KEY = 'dailydesk.ui';
 const ui = Object.assign(
-  { filter: 'all', scope: 'today', boardCol: 'next', habitRange: 28, mustsExpanded: false, suggExpanded: false },
+  { filter: 'all', scope: 'today', filtersOpen: false, boardCol: 'next', habitRange: 28, mustsExpanded: false, suggExpanded: false },
   (() => { try { return JSON.parse(localStorage.getItem(UI_KEY)) || {}; } catch { return {}; } })()
 );
+// A new day resets the per-day view choices.
+if (ui.day !== today()) Object.assign(ui, { day: today(), elseOpen: undefined, shapeAll: false, mustsExpanded: false });
 function setUi(patch) {
   Object.assign(ui, patch);
   try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch { /* ignore */ }
@@ -36,7 +38,9 @@ const ICON = {
   sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
   plus: svg('<path d="M12 5v14M5 12h14"/>', 'stroke-width="2"'),
   star: svg('<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/>'),
-  x: svg('<path d="M6 6l12 12M18 6L6 18"/>')
+  x: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+  filter: svg('<path d="M4 6h16M7 12h10M10 18h4"/>'),
+  back: svg('<path d="M15 5l-7 7 7 7"/>')
 };
 
 // ── Helpers ──────────────────────────────────────────────────
@@ -69,15 +73,46 @@ const byPriority = (a, b) =>
   (a.due || '9999').localeCompare(b.due || '9999') ||
   a.createdAt - b.createdAt;
 
-function toast(msg, action) {
+// A small message at the bottom. `actions` can be one {label, run} or a list.
+function toast(msg, actions) {
+  const list = actions ? [].concat(actions) : [];
   const el = $('#toast');
-  el.innerHTML = `<span>${esc(msg)}</span>${action ? `<button type="button" class="toast-action">${esc(action.label)}</button>` : ''}`;
-  el.classList.toggle('has-action', !!action);
-  if (action) el.querySelector('button').onclick = () => { el.classList.remove('show'); action.run(); };
+  el.innerHTML = `<span>${esc(msg)}</span>${list.map((a, i) => `<button type="button" class="toast-action" data-i="${i}">${esc(a.label)}</button>`).join('')}`;
+  el.classList.toggle('has-action', list.length > 0);
+  el.querySelectorAll('.toast-action').forEach((b) => { b.onclick = () => { el.classList.remove('show'); list[Number(b.dataset.i)].run(); }; });
   el.classList.add('show');
   clearTimeout(toast.t);
-  toast.t = setTimeout(() => el.classList.remove('show'), action ? 5000 : 2200);
+  toast.t = setTimeout(() => el.classList.remove('show'), list.length ? 6000 : 2200);
 }
+
+// ── Daily rhythm: today's closed list ("Today's 3") ──────────
+const dayKey = (d = today()) => `day-${d}`;
+const weekKey = (d = today()) => `week-${mondayOf(d)}`;
+const todayPlan = () => store.getPlan(dayKey()) || {};
+const pickCap = () => S().dayPickCount || 3;
+const liveTask = (id) => { const x = store.get().tasks[id]; return x && !x.deleted ? x : null; };
+const pickedIds = (d = today()) => ((store.getPlan(dayKey(d)) || {}).picks || []).filter(liveTask);
+const openPickCount = (d = today()) => pickedIds(d).filter((id) => liveTask(id).column !== 'done').length;
+
+// Add/remove a task from a day's list. Only unfinished picks count towards
+// the limit: finish one and there's room for another.
+function togglePick(id, d = today()) {
+  const plan = store.getPlan(dayKey(d)) || {};
+  const picks = plan.picks || [];
+  if (picks.includes(id)) { store.updatePlan(dayKey(d), { picks: picks.filter((x) => x !== id) }); return true; }
+  if (openPickCount(d) >= pickCap()) {
+    if (d === today()) toast(`Today's ${pickCap()} is full — finish or swap one first`);
+    return false;
+  }
+  store.updatePlan(dayKey(d), { picks: [...picks, id] });
+  const t = liveTask(id);
+  if (d === today() && t && t.due && t.due < today()) store.updateTask(id, { due: today() });
+  return true;
+}
+
+const fromDay = (d) => (diffDays(d, today()) === -1 ? 'yesterday' : friendly(d));
+const isVague = (title) => String(title || '').trim().split(/\s+/).filter(Boolean).length <= 2;
+const nextStepOf = (t) => (t.steps || []).find((s) => !s.done);
 
 // ── Swipe to delete (touch screens) ──────────────────────────
 // Wraps a row or card. Swipe left to reveal Delete; swipe far to delete.
@@ -92,6 +127,9 @@ function deleteWithUndo(id) {
 }
 
 // ── Shared pieces ────────────────────────────────────────────
+const filterButton = () => `<button type="button" class="icon-btn ${ui.filter !== 'all' ? 'active' : ''}" data-action="filters-toggle" aria-expanded="${!!ui.filtersOpen}" aria-label="Filter by category">${ICON.filter}</button>`;
+const filterArea = () => (ui.filtersOpen || ui.filter !== 'all' ? filterChips() : '');
+
 function filterChips() {
   const items = [{ id: 'all', name: 'All' }, ...S().categories];
   const hideWork = workHiddenNow();
@@ -103,17 +141,32 @@ function filterChips() {
 
 const prioTag = (p) => (p ? `<span class="prio prio-${p}">${prioLabel(p)}</span>` : '');
 
-function taskRow(t, { showDue = true } = {}) {
+function pickButton(t) {
+  const on = pickedIds().includes(t.id);
+  return `<button type="button" class="pick-btn ${on ? 'on' : ''}" data-action="pick" data-id="${t.id}" aria-pressed="${on}" aria-label="${on ? 'Remove from' : 'Add to'} today's ${pickCap()}: ${esc(t.title)}">${ICON.star}</button>`;
+}
+
+function stepLine(t) {
+  const steps = t.steps || [];
+  const next = nextStepOf(t);
+  if (!steps.length || !next || t.column === 'done') return '';
+  return `<span class="row-step">Next: ${esc(next.text)} <span class="count">${steps.filter((s) => s.done).length}/${steps.length}</span></span>`;
+}
+
+function taskRow(t, { showDue = true, pickable = false } = {}) {
   const c = catOf(t.category);
   const done = t.column === 'done';
+  const hasNext = !done && nextStepOf(t);
   const meta = [c?.name, showDue && t.due ? friendly(t.due) : null, t.column === 'doing' ? 'Doing' : null].filter(Boolean).join(' · ');
   return swipeWrap(t.id, `<div class="row ${done ? 'is-done' : ''}">
-    <button type="button" class="check ${done ? 'on' : ''}" data-action="toggle-done" data-id="${t.id}" aria-label="${done ? 'Mark not done' : 'Mark done'}: ${esc(t.title)}">${done ? ICON.tick : ''}</button>
+    <button type="button" class="check ${done ? 'on' : ''}" data-action="toggle-done" data-id="${t.id}" aria-label="${done ? 'Mark not done' : hasNext ? 'Tick off the next step' : 'Mark done'}: ${esc(t.title)}">${done ? ICON.tick : ''}</button>
     <button type="button" class="row-main" data-action="edit" data-id="${t.id}">
       <span class="row-title">${esc(t.title)}</span>
+      ${stepLine(t)}
       ${meta ? `<span class="row-meta">${c ? dot(c.color) : ''}${esc(meta)}</span>` : ''}
     </button>
     ${done ? '' : prioTag(t.priority)}
+    ${pickable && !done ? pickButton(t) : ''}
   </div>`);
 }
 
@@ -206,7 +259,7 @@ function listSection(title, items, { showDue = true } = {}) {
   if (!items.length) return '';
   return `<section class="list" aria-label="${esc(title)}">
     <div class="section-head group"><span class="label">${esc(title)}</span><span class="count">${items.length}</span></div>
-    ${items.map((x) => taskRow(x, { showDue })).join('')}
+    ${items.map((x) => taskRow(x, { showDue, pickable: true })).join('')}
   </section>`;
 }
 
@@ -236,59 +289,283 @@ function listBody(scope) {
 }
 
 // ── TODAY ────────────────────────────────────────────────────
-function viewToday() {
-  const s = S();
-  if (s.busyMode) return viewBusy();
-  const t = today();
-  const tasks = visibleTasks();
-  const open = tasks.filter((x) => x.column !== 'done');
-  const todays = open.filter((x) => x.due === t || (x.column === 'doing' && !(x.due && x.due > t))).sort(byPriority);
-  const doneToday = tasks.filter((x) => x.column === 'done' && x.doneAt && ymd(new Date(x.doneAt)) === t);
-  const carried = open.filter((x) => x.due && x.due < t && x.column !== 'doing').sort((a, b) => a.due.localeCompare(b.due));
-  const upcoming = open.filter((x) => x.due && x.due > t && diffDays(x.due, t) <= 7).sort((a, b) => a.due.localeCompare(b.due) || byPriority(a, b));
-  const habitsDone = s.habits.filter((h) => store.habitDone(t, h.id)).length;
-  const now = new Date();
+// Device-local "last opened" day, used to spot a return after a gap.
+const LAST_OPEN_KEY = 'dailydesk.lastOpen';
+let gapDays = 0;
+function noteOpen() {
+  try {
+    const last = localStorage.getItem(LAST_OPEN_KEY);
+    if (last && last !== today()) gapDays = diffDays(today(), last);
+    localStorage.setItem(LAST_OPEN_KEY, today());
+  } catch { /* ignore */ }
+}
 
-  const head = `
-  <header class="head">
+function weekFocusLine() {
+  const focus = ((store.getPlan(weekKey()) || {}).focus || []).filter(Boolean);
+  if (!focus.length) return '';
+  return `<p class="week-focus"><span class="label">This week</span> ${focus.map(esc).join(' · ')}</p>`;
+}
+
+const resetDue = () => {
+  const s = S();
+  const d = new Date().getDay();
+  const rd = s.resetDay ?? 0;
+  return (d === rd || d === (rd + 1) % 7) && (!s.lastReset || diffDays(today(), s.lastReset) >= 5);
+};
+const shutdownDue = () => S().shutdownHour != null && new Date().getHours() >= S().shutdownHour && !todayPlan().closed && ui.shutdownSnoozed !== today();
+
+function banner(msg, buttons) {
+  return `<div class="nudge" role="status"><span>${esc(msg)}</span><div class="nudge-actions">${buttons.map(([a, l], i) =>
+    `<button type="button" class="btn small ${i === 0 ? 'tint' : 'ghost'}" data-action="${a}">${l}</button>`).join('')}</div></div>`;
+}
+
+// At most one gentle prompt at a time, most useful first.
+function nudgeBanner() {
+  const t = today();
+  const open = visibleTasks({ ignoreFilter: true }).filter((x) => x.column !== 'done');
+  const carried = open.filter((x) => x.due && x.due < t).length;
+  if (ui.nudgeDismissed !== t && (gapDays >= 3 || carried >= 5)) {
+    const msg = gapDays >= 3
+      ? `Welcome back. ${carried ? `${carried} thing${carried > 1 ? 's' : ''} carried over — no rush.` : 'Nothing has piled up.'}`
+      : `Looks like a heavy stretch — ${carried} things have carried over.`;
+    return banner(msg, [['busy-on', 'Busy mode'], ['reset-open', 'Tidy up'], ['nudge-dismiss', 'Not now']]);
+  }
+  if (resetDue() && ui.resetSnoozed !== t) return banner('Weekly reset · about 10 minutes', [['reset-open', 'Start'], ['reset-snooze', 'Later']]);
+  if (shutdownDue()) return banner('Evening · close the day in 2 minutes', [['shutdown-open', 'Close the day'], ['shutdown-snooze', 'Later']]);
+  if (todayPlan().closed) return `<div class="nudge quiet"><span>Day closed ✓</span><button type="button" class="btn small ghost" data-action="shutdown-open">View</button></div>`;
+  return '';
+}
+
+function todayHead() {
+  const now = new Date();
+  return `<header class="head">
     <div>
       <div class="eyebrow">${now.toLocaleDateString('en-GB', { weekday: 'long' })}</div>
       <h1>${now.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}</h1>
     </div>
     <div class="head-actions">
+      ${filterButton()}
       <button type="button" class="icon-btn" data-action="theme" aria-label="Switch day or night">${effectiveTheme() === 'night' ? ICON.sun : ICON.moon}</button>
       <button type="button" class="btn" data-action="busy-on">Busy</button>
     </div>
-  </header>
-  ${scopeTabs()}`;
-  if (ui.scope !== 'today') return head + filterChips() + listBody(ui.scope);
+  </header>`;
+}
 
-  return `${head}
+// ── Shape my day ─────────────────────────────────────────────
+function pickReason(x, yesterday) {
+  const t = today();
+  if (yesterday.has(x.id)) return "From yesterday's list";
+  if (x.due && x.due < t) return `Carried over from ${fromDay(x.due)}`;
+  if (x.due === t) return 'Due today';
+  if (x.due) return `Due ${friendly(x.due)}`;
+  if (x.column === 'doing') return 'In progress';
+  if (x.priority === 'must') return 'Must';
+  return catOf(x.category)?.name || '';
+}
+
+function shapeBody() {
+  const t = today();
+  const cap = pickCap();
+  const picks = new Set(pickedIds());
+  const yesterday = new Set(pickedIds(addDays(t, -1)).filter((id) => liveTask(id).column !== 'done'));
+  const allOpen = visibleTasks({ ignoreFilter: true }).filter((x) => x.column !== 'done' && x.column !== 'ideas');
+  const score = (x) => (yesterday.has(x.id) ? 0 : 10) + (x.due && x.due <= t ? 1 : x.due ? 3 : 5) + (PRIO_RANK[x.priority] ?? 3);
+  const relevant = (x) => picks.has(x.id) || yesterday.has(x.id) || (x.due && x.due <= addDays(t, 2)) || x.column === 'doing' || x.priority === 'must';
+  const list = (ui.shapeAll ? allOpen : allOpen.filter(relevant)).sort((a, b) => score(a) - score(b) || byPriority(a, b));
+  const chosen = [...picks].filter((id) => liveTask(id).column !== 'done').length;
+  return `<section class="shape" aria-label="Shape your day">
+    <h2 class="shape-title">What are today's ${cap}?</h2>
+    <p class="muted">Pick what today can really hold. Everything else stays safe for another day.</p>
+    ${weekFocusLine()}
+    <div class="shape-count" aria-live="polite">${chosen} of ${cap} chosen</div>
+    <div class="shape-list">
+      ${list.length ? list.map((x) => {
+        const on = picks.has(x.id);
+        return `<button type="button" class="shape-row ${on ? 'on' : ''}" data-action="pick" data-id="${x.id}" aria-pressed="${on}">
+          <span class="shape-box">${on ? ICON.tick : ''}</span>
+          <span class="shape-text"><span class="row-title">${esc(x.title)}</span><span class="row-meta">${esc(pickReason(x, yesterday))}</span></span>
+          ${prioTag(x.priority)}
+        </button>`;
+      }).join('') : '<p class="empty">Nothing waiting. Add something below — or enjoy a lighter day.</p>'}
+    </div>
+    ${!ui.shapeAll && allOpen.length > list.length ? `<button type="button" class="more" data-action="shape-all">Show all open tasks (${allOpen.length})</button>` : ''}
+    <form class="dump" data-form="shape-new" autocomplete="off">
+      <label class="sr-only" for="shape-new">Something new for today</label>
+      <input id="shape-new" name="q" placeholder="Something new for today…" enterkeyhint="done">
+      <button type="submit" class="capture-add" aria-label="Add for today">${ICON.plus}</button>
+    </form>
+    <button type="button" class="btn primary wide" data-action="shape-done">Start my day</button>
+  </section>`;
+}
+
+function viewToday() {
+  const s = S();
+  if (s.busyMode) return viewBusy();
+  const t = today();
+  const plan = todayPlan();
+  if (ui.scope === 'today' && !plan.shaped && !plan.closed) return todayHead() + shapeBody();
+  if (ui.scope !== 'today') return todayHead() + scopeTabs() + filterArea() + listBody(ui.scope);
+
+  const tasks = visibleTasks();
+  const open = tasks.filter((x) => x.column !== 'done');
+  const pickIds = pickedIds();
+  const pickSet = new Set(pickIds);
+  const inFilter = (x) => ui.filter === 'all' || x.category === ui.filter;
+  const picks = pickIds.map(liveTask).filter(inFilter);
+  const picksOpen = picks.filter((x) => x.column !== 'done');
+  const picksDone = picks.filter((x) => x.column === 'done');
+  const dueToday = open.filter((x) => !pickSet.has(x.id) && (x.due === t || (x.column === 'doing' && !(x.due && x.due > t)))).sort(byPriority);
+  const carried = open.filter((x) => !pickSet.has(x.id) && x.due && x.due < t && x.column !== 'doing').sort((a, b) => a.due.localeCompare(b.due));
+  const doneOther = tasks.filter((x) => x.column === 'done' && !pickSet.has(x.id) && x.doneAt && ymd(new Date(x.doneAt)) === t);
+  const upcoming = open.filter((x) => x.due && x.due > t && diffDays(x.due, t) <= 7).sort((a, b) => a.due.localeCompare(b.due) || byPriority(a, b));
+  const habitsDone = s.habits.filter((h) => store.habitDone(t, h.id)).length;
+  const elseCount = dueToday.length + carried.length + doneOther.length;
+  const elseOpen = ui.elseOpen ?? picks.length === 0;
+  const cap = pickCap();
+
+  return `${todayHead()}
+  ${scopeTabs()}
+  ${nudgeBanner()}
+  ${weekFocusLine()}
   ${calendarStrip()}
   ${suggestionTray()}
-  ${filterChips()}
-  <section aria-label="Habits">
+  ${filterArea()}
+  <section class="habits-slim" aria-label="Habits">
     <div class="section-head"><span class="label">Habits</span><span class="count">${habitsDone} / ${s.habits.length}</span></div>
-    <div class="habits">${habitChips(s.habits)}</div>
+    <div class="habit-row">${habitChips(s.habits)}</div>
   </section>
-  <section class="list" aria-label="Today">
-    <div class="section-head line"><span class="label">Today</span><span class="count">${doneToday.length} / ${todays.length + doneToday.length}</span></div>
-    ${todays.length || doneToday.length
-      ? todays.map((x) => taskRow(x, { showDue: false })).join('') + doneToday.map((x) => taskRow(x, { showDue: false })).join('')
-      : '<p class="empty">Nothing set for today. Add something below — or enjoy the space.</p>'}
+  <section class="list" aria-label="Today's ${cap}">
+    <div class="section-head line"><span class="label">Today's ${cap}</span><span class="head-right"><span class="count">${picksDone.length} / ${picks.length}</span><button type="button" class="link" data-action="shape-open">Change</button></span></div>
+    ${picks.length
+      ? picksOpen.map((x) => taskRow(x, { pickable: true })).join('') + picksDone.map((x) => taskRow(x)).join('')
+      : `<button type="button" class="empty-pick" data-action="shape-open">Choose up to ${cap} things for today</button>`}
+    ${picks.length && !picksOpen.length ? '<p class="win">All done. Anything more today is a bonus.</p>' : ''}
   </section>
-  ${carried.length ? `<section aria-label="Carried over">
-    <div class="section-head"><span class="label">Carried over</span><span class="count">${carried.length}</span></div>
-    ${carried.map((x) => swipeWrap(x.id, `<div class="carried">
-      <button type="button" class="carried-title" data-action="edit" data-id="${x.id}">${esc(x.title)}<span class="row-meta">from ${esc(friendly(x.due))}</span></button>
-      <button type="button" class="btn small tint" data-action="carry-today" data-id="${x.id}">Today</button>
-      <button type="button" class="btn small ghost" data-action="let-go" data-id="${x.id}">Let go</button>
-    </div>`)).join('')}
+  ${elseCount ? `<section class="else" aria-label="If there's time">
+    <button type="button" class="disclosure" data-action="else-toggle" aria-expanded="${elseOpen}"><span class="label">If there's time</span><span class="count">${elseCount}</span><span class="chev ${elseOpen ? 'open' : ''}" aria-hidden="true">›</span></button>
+    ${elseOpen ? `<div class="list">
+      ${dueToday.map((x) => taskRow(x, { showDue: false, pickable: true })).join('')}
+      ${carried.map((x) => swipeWrap(x.id, `<div class="carried">
+        <button type="button" class="carried-title" data-action="edit" data-id="${x.id}">${esc(x.title)}<span class="row-meta">Carried over from ${esc(fromDay(x.due))}</span></button>
+        ${pickButton(x)}
+        <button type="button" class="btn small ghost" data-action="let-go" data-id="${x.id}">Let go</button>
+      </div>`)).join('')}
+      ${doneOther.map((x) => taskRow(x)).join('')}
+    </div>` : ''}
   </section>` : ''}
   ${upcoming.length ? `<section aria-label="Coming up">
-    <div class="section-head"><span class="label">Coming up</span></div>
-    ${upcoming.map((x) => `<button type="button" class="upcoming" data-action="edit" data-id="${x.id}"><span>${esc(x.title)}</span><span class="muted">${esc(friendly(x.due))}</span></button>`).join('')}
+    <div class="section-head"><span class="label">Coming up</span><button type="button" class="link" data-action="scope" data-id="week">This week ›</button></div>
+    ${upcoming.slice(0, 3).map((x) => `<button type="button" class="upcoming" data-action="edit" data-id="${x.id}"><span>${esc(x.title)}</span><span class="muted">${esc(friendly(x.due))}</span></button>`).join('')}
   </section>` : ''}`;
+}
+
+// ── WEEKLY RESET ─────────────────────────────────────────────
+const reset = { step: 0, queue: [], i: 0 };
+function staleTasks() {
+  const t = today();
+  return visibleTasks({ ignoreFilter: true }).filter((x) => x.column !== 'done' &&
+    ((x.due && x.due < t) || (!x.due && x.column !== 'ideas' && Date.now() - (x.updatedAt || x.createdAt || 0) > 10 * 864e5)))
+    .sort((a, b) => (a.due || '0').localeCompare(b.due || '0'));
+}
+
+function viewReset() {
+  const t = today();
+  const back = `<button type="button" class="back" data-action="go" data-id="today">${ICON.back}Today</button>`;
+  const dots = `<div class="step-dots" aria-hidden="true">${[0, 1, 2, 3].map((i) => `<span class="${i <= reset.step ? 'on' : ''}"></span>`).join('')}</div>`;
+  if (reset.step === 0) {
+    const n = staleTasks().length;
+    return `${back}${dots}<header class="ritual-head"><h1>Weekly reset</h1>
+      <p class="muted">About 10 minutes. Tidy what's gone stale, glance at your habits, then choose what matters this week.</p></header>
+      <p>${n ? `${n} task${n > 1 ? 's have' : ' has'} gone stale or slipped past their date.` : 'Nothing has gone stale. Nice.'}</p>
+      <button type="button" class="btn primary wide" data-action="reset-begin">Begin</button>`;
+  }
+  if (reset.step === 1) {
+    while (reset.i < reset.queue.length && !(liveTask(reset.queue[reset.i]) && liveTask(reset.queue[reset.i]).column !== 'done')) reset.i++;
+    if (reset.i >= reset.queue.length) {
+      return `${back}${dots}<header class="ritual-head"><h1>All tidy</h1><p class="muted">Every stale task has a decision.</p></header>
+        <button type="button" class="btn primary wide" data-action="reset-next">Next: habits</button>`;
+    }
+    const x = liveTask(reset.queue[reset.i]);
+    const c = catOf(x.category);
+    const overdue = x.due && x.due < t;
+    return `${back}${dots}<header class="ritual-head"><h1>Tidy up</h1><p class="muted">${reset.i + 1} of ${reset.queue.length} · decide quickly, there's no wrong answer.</p></header>
+      <div class="reset-card">
+        <div class="row-title big">${esc(x.title)}</div>
+        <div class="row-meta">${c ? dot(c.color) + esc(c.name) + ' · ' : ''}${overdue ? `was due ${esc(friendly(x.due))}` : `untouched for ${diffDays(t, ymd(new Date(x.updatedAt || x.createdAt)))} days`}</div>
+        ${stepLine(x)}
+      </div>
+      <div class="reset-actions">
+        <button type="button" class="btn" data-action="reset-act" data-do="keep" data-id="${x.id}">${overdue ? 'Keep, no date' : 'Keep'}</button>
+        <button type="button" class="btn" data-action="reset-act" data-do="tomorrow" data-id="${x.id}">Tomorrow</button>
+        <button type="button" class="btn" data-action="reset-act" data-do="nextweek" data-id="${x.id}">Next week</button>
+        <button type="button" class="btn" data-action="reset-act" data-do="someday" data-id="${x.id}">Someday</button>
+        <button type="button" class="btn" data-action="reset-act" data-do="letgo" data-id="${x.id}">Let go</button>
+        <label class="btn date-btn">Pick date<input type="date" data-change="reset-date" data-id="${x.id}" min="${t}"></label>
+      </div>
+      <button type="button" class="more" data-action="reset-rest">Move the rest to Someday (Ideas)</button>`;
+  }
+  if (reset.step === 2) {
+    const days = Array.from({ length: 7 }, (_, i) => addDays(t, i - 6));
+    return `${back}${dots}<header class="ritual-head"><h1>Your week of habits</h1><p class="muted">No scores. Just notice. Tap a square to fix a day.</p></header>
+      ${S().habits.map((h) => `<div class="habit-week"><span class="habit-name">${esc(h.name)}</span>
+        <div class="grid" style="--cols:7">${days.map((d) => {
+          const on = store.habitDone(d, h.id);
+          return `<button type="button" class="cell ${on ? 'on' : ''}" data-action="habit" data-habit="${esc(h.id)}" data-date="${d}" aria-pressed="${on}" aria-label="${esc(h.name)}, ${parseYmd(d).toLocaleDateString('en-GB', { weekday: 'long' })}"></button>`;
+        }).join('')}</div></div>`).join('')}
+      <div class="week-days">${days.map((d) => `<span>${parseYmd(d).toLocaleDateString('en-GB', { weekday: 'narrow' })}</span>`).join('')}</div>
+      <button type="button" class="btn primary wide" data-action="reset-next">Next: this week</button>`;
+  }
+  if (reset.step === 3) {
+    const focus = (store.getPlan(weekKey()) || {}).focus || [];
+    return `${back}${dots}<header class="ritual-head"><h1>This week</h1><p class="muted">Up to 3 things that would make this week feel good. They'll sit quietly at the top of Today.</p></header>
+      <form class="stack" data-form="reset-focus" autocomplete="off">
+        ${[0, 1, 2].map((i) => `<label class="field"><span class="sr-only">Focus ${i + 1}</span><input name="f${i}" value="${esc(focus[i] || '')}" placeholder="${['e.g. Sort the home office', 'e.g. Two strength sessions', 'e.g. Proper evening with family'][i]}"></label>`).join('')}
+        <button type="submit" class="btn primary wide">Finish</button>
+      </form>`;
+  }
+  return `<div class="ritual-done">${ICON.tick}<h1>Week reset.</h1><p class="muted">Fresh start. Everything has a place.</p>
+    <button type="button" class="btn primary wide" data-action="go" data-id="today">Back to Today</button></div>`;
+}
+
+// ── EVENING CLOSE-DOWN ───────────────────────────────────────
+function viewShutdown() {
+  const t = today();
+  const plan = todayPlan();
+  const back = `<button type="button" class="back" data-action="go" data-id="today">${ICON.back}Today</button>`;
+  if (plan.closed) {
+    return `<div class="ritual-done night">${ICON.moon}<h1>Day closed.</h1><p class="muted">Shutdown complete. Tomorrow's list will be ready when you are.</p>
+      <button type="button" class="btn primary wide" data-action="go" data-id="today">Back to Today</button>
+      <button type="button" class="more" data-action="day-reopen">Reopen the day</button></div>`;
+  }
+  const tasks = visibleTasks({ ignoreFilter: true });
+  const pickSet = new Set(pickedIds());
+  const open = tasks.filter((x) => x.column !== 'done' && x.column !== 'ideas' && (pickSet.has(x.id) || (x.due && x.due <= t) || x.column === 'doing'))
+    .sort((a, b) => Number(pickSet.has(b.id)) - Number(pickSet.has(a.id)) || byPriority(a, b));
+  const done = tasks.filter((x) => x.column === 'done' && x.doneAt && ymd(new Date(x.doneAt)) === t);
+  return `${back}<header class="ritual-head"><h1>Close the day</h1><p class="muted">Two minutes. Nothing carries over unless you decide it should.</p></header>
+    <section class="settings-block">
+      <div class="section-head"><span class="label">Done today</span><span class="count">${done.length}</span></div>
+      ${done.length ? `<ul class="done-list">${done.map((x) => `<li>${ICON.tick}<span>${esc(x.title)}</span></li>`).join('')}</ul>` : '<p class="muted small">Nothing ticked off — that\'s allowed. Some days are like that.</p>'}
+    </section>
+    <section class="settings-block">
+      <div class="section-head"><span class="label">Still open</span><span class="count">${open.length}</span></div>
+      ${open.length ? open.map((x) => `<div class="close-row">
+        <div class="close-title">${esc(x.title)}${pickSet.has(x.id) ? ` <span class="pill">Today's ${pickCap()}</span>` : ''}</div>
+        <div class="close-actions">
+          <button type="button" class="btn small tint" data-action="close-act" data-do="tomorrow" data-id="${x.id}">Tomorrow</button>
+          <label class="btn small date-btn">Later<input type="date" data-change="close-date" data-id="${x.id}" min="${addDays(t, 1)}"></label>
+          <button type="button" class="btn small ghost" data-action="close-act" data-do="letgo" data-id="${x.id}">Let go</button>
+        </div>
+      </div>`).join('') : '<p class="muted small">Nothing left open. Lovely.</p>'}
+    </section>
+    <section class="settings-block">
+      <div class="label">Habits — tick any you forgot</div>
+      <div class="habits">${habitChips(S().habits)}</div>
+    </section>
+    <form class="stack" data-form="close-day" autocomplete="off">
+      <label class="field"><span class="label">Anything on your mind? (one per line — saved to Ideas)</span><textarea name="mind" rows="3"></textarea></label>
+      <button type="submit" class="btn primary wide">Close the day</button>
+    </form>`;
 }
 
 // ── BUSY MODE ────────────────────────────────────────────────
@@ -343,6 +620,7 @@ function viewBoard() {
     const c = catOf(t.category);
     return swipeWrap(t.id, `<button type="button" class="card ${t.column === 'done' ? 'is-done' : ''}" draggable="true" data-drag="${t.id}" data-action="edit" data-id="${t.id}">
       <span class="card-title">${esc(t.title)}</span>
+      ${stepLine(t)}
       <span class="card-meta">${c ? `${dot(c.color)}<span class="grow">${esc(c.name)}</span>` : '<span class="grow"></span>'}${t.column !== 'done' && t.due ? `<span>${esc(friendly(t.due))}</span>` : ''}${t.column !== 'done' ? prioTag(t.priority) : ''}</span>
     </button>`);
   };
@@ -350,9 +628,12 @@ function viewBoard() {
   return `
   <header class="head">
     <h1>Board</h1>
-    <label class="switch-label">Show Ideas <input type="checkbox" class="switch" data-change="show-ideas" ${s.showIdeas ? 'checked' : ''}></label>
+    <div class="head-actions">
+      <label class="switch-label">Show Ideas <input type="checkbox" class="switch" data-change="show-ideas" ${s.showIdeas ? 'checked' : ''}></label>
+      ${filterButton()}
+    </div>
   </header>
-  ${filterChips()}
+  ${filterArea()}
   <div class="seg board-tabs" role="tablist" aria-label="Columns" style="--n:${cols.length}">
     ${cols.map((c) => `<button type="button" role="tab" class="${ui.boardCol === c.id ? 'on' : ''}" aria-selected="${ui.boardCol === c.id}" data-action="board-col" data-id="${c.id}">${esc(c.label)} <span class="count">${tasks.filter((t) => t.column === c.id).length}</span></button>`).join('')}
   </div>
@@ -448,6 +729,19 @@ function viewSettings() {
     </div>
   </section>
 
+  <section class="settings-block card-list">
+    <div class="toggle-row"><span><span class="toggle-title">Today's list size</span><span class="muted small">How many things today can hold (the closed list)</span></span>
+      <input type="number" class="num" min="1" max="5" value="${pickCap()}" data-change="pick-cap" aria-label="Today's list size"></div>
+    <div class="toggle-row"><span><span class="toggle-title">Evening close-down</span><span class="muted small">Offer "Close the day" from this time</span></span>
+      <select data-change="shutdown-hour" aria-label="Evening close-down time">${[['', 'Off'], ...[17, 18, 19, 20, 21, 22].map((h) => [h, `${h}:00`])].map(([v, l]) => `<option value="${v}" ${String(s.shutdownHour ?? '') === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    <div class="toggle-row"><span><span class="toggle-title">Weekly reset day</span><span class="muted small">${s.lastReset ? `Last done ${esc(friendly(s.lastReset))}` : 'Not done yet'}</span></span>
+      <select data-change="reset-day" aria-label="Weekly reset day">${[[0, 'Sunday'], [1, 'Monday'], [5, 'Friday'], [6, 'Saturday']].map(([v, l]) => `<option value="${v}" ${(s.resetDay ?? 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    <div class="btn-row" style="padding-top:12px">
+      <button type="button" class="btn" data-action="reset-open">Weekly reset now</button>
+      <button type="button" class="btn" data-action="shutdown-open">Close the day now</button>
+    </div>
+  </section>
+
   <section class="settings-block">
     <div class="section-head"><span class="label">Habits</span><span class="count">${s.habits.length} / max ${s.habitCap}</span></div>
     <p class="muted small">Star = core habit (shown in Busy mode).</p>
@@ -512,10 +806,36 @@ function viewSettings() {
 }
 
 // ── EDIT SHEET ───────────────────────────────────────────────
-function openSheet(id, preset = {}) {
+let sheetSteps = [];
+function renderSteps() {
+  const box = $('#steps-box');
+  if (!box) return;
+  box.innerHTML = sheetSteps.map((st, i) => `<div class="step-row">
+    <button type="button" class="check mini ${st.done ? 'on' : ''}" data-action="step-toggle" data-i="${i}" aria-label="${st.done ? 'Untick' : 'Tick'} step: ${esc(st.text)}">${st.done ? ICON.tick : ''}</button>
+    <span class="step-text ${st.done ? 'done' : ''}">${esc(st.text)}</span>
+    <button type="button" class="icon-btn small" data-action="step-remove" data-i="${i}" aria-label="Remove step">${ICON.x}</button>
+  </div>`).join('');
+  const tip = $('#sheet .tip');
+  if (tip) tip.hidden = sheetSteps.length > 0;
+  const input = $('#step-input');
+  if (input) input.placeholder = sheetSteps.length ? 'Add another step' : "What's the first step?";
+}
+function addStepFromInput() {
+  const input = $('#step-input');
+  const text = input?.value.trim();
+  if (!text) return false;
+  sheetSteps.push({ id: Date.now().toString(36) + sheetSteps.length, text, done: false });
+  input.value = '';
+  renderSteps();
+  return true;
+}
+
+function openSheet(id, preset = {}, opts = {}) {
   const s = S();
   const t = id ? store.get().tasks[id] : { title: '', notes: '', category: null, priority: null, due: null, column: 'next', ...preset };
   if (!t) return;
+  sheetSteps = (t.steps || []).map((x) => ({ ...x }));
+  const vague = id && isVague(t.title) && !sheetSteps.length && t.column !== 'done';
   const radio = (name, value, label, checked, extra = '') =>
     `<label class="opt"><input type="radio" name="${name}" value="${esc(value)}" ${checked ? 'checked' : ''}><span>${extra}${esc(label)}</span></label>`;
   const sheet = $('#sheet');
@@ -537,6 +857,11 @@ function openSheet(id, preset = {}) {
         <button type="button" class="btn small ghost" data-due="">Clear</button>
       </div>
     </div>
+    <div class="field"><span class="label">Steps</span>
+      ${vague ? '<p class="tip">Short and a bit vague? Add the first step — it makes starting much easier.</p>' : ''}
+      <div id="steps-box" class="steps"></div>
+      <div class="step-add"><label class="sr-only" for="step-input">Add a step</label><input id="step-input" enterkeyhint="done" autocomplete="off"><button type="button" class="btn small" data-action="step-add">Add</button></div>
+    </div>
     <fieldset class="field"><legend class="label">Column</legend>
       <div class="opts seg-like" style="--n:4">${COLUMNS.map((c) => radio('column', c.id, c.label, t.column === c.id)).join('')}</div>
     </fieldset>
@@ -548,8 +873,10 @@ function openSheet(id, preset = {}) {
       <button type="submit" class="btn primary">Save</button>
     </div>
   </form>`;
+  renderSteps();
   sheet.showModal();
-  if (!id) setTimeout(() => sheet.querySelector('input[name=title]').focus(), 50);
+  if (opts.focusSteps) setTimeout(() => $('#step-input')?.focus(), 50);
+  else if (!id) setTimeout(() => sheet.querySelector('input[name=title]').focus(), 50);
 }
 
 function saveSheet(form) {
@@ -563,6 +890,9 @@ function saveSheet(form) {
     column: fd.get('column') || 'next'
   };
   if (!fields.title) return;
+  addStepFromInput();
+  fields.steps = sheetSteps;
+  if (fields.column !== 'done' && sheetSteps.length && sheetSteps.every((x) => x.done)) fields.column = 'done';
   const id = form.dataset.id;
   if (id) store.updateTask(id, fields);
   else store.addTask(fields);
@@ -588,11 +918,12 @@ function capturePreview() {
 function addFromCapture(text) {
   const p = parseQuick(text, S().categories);
   if (!p.title) return;
-  const onToday = currentView() === 'today' && ui.scope === 'today';
   const column = p.category === 'ideas' ? 'ideas' : 'next';
-  if (onToday && !p.due && column !== 'ideas') p.due = today();
-  store.addTask({ ...p, column });
-  toast(p.due === today() ? 'Added to Today' : p.due ? `Added for ${friendly(p.due)}` : `Added to ${colLabel(column)}`);
+  const id = store.addTask({ ...p, column });
+  const actions = [];
+  if (column !== 'ideas' && openPickCount() < pickCap()) actions.push({ label: `Add to today's ${pickCap()}`, run: () => togglePick(id) });
+  if (isVague(p.title)) actions.push({ label: 'First step', run: () => openSheet(id, {}, { focusSteps: true }) });
+  toast(p.due === today() ? 'Added for today' : p.due ? `Added for ${friendly(p.due)}` : `Added to ${colLabel(column)}`, actions);
 }
 
 // ── Calendar helper ──────────────────────────────────────────
@@ -702,7 +1033,7 @@ function applyTheme() {
 darkQuery.addEventListener?.('change', () => render());
 
 // ── Render ───────────────────────────────────────────────────
-const VIEWS = { today: viewToday, board: viewBoard, habits: viewHabits, settings: viewSettings };
+const VIEWS = { today: viewToday, board: viewBoard, habits: viewHabits, settings: viewSettings, reset: viewReset, shutdown: viewShutdown };
 function currentView() {
   const v = location.hash.slice(1);
   return VIEWS[v] ? v : 'today';
@@ -721,7 +1052,8 @@ function render() {
     a.classList.toggle('on', on);
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
-  const showCapture = (v === 'today' && !S().busyMode) || v === 'board';
+  const shaping = v === 'today' && ui.scope === 'today' && !todayPlan().shaped && !todayPlan().closed;
+  const showCapture = (v === 'today' && !S().busyMode && !shaping) || v === 'board';
   $('#capture').hidden = !showCapture;
   document.body.classList.toggle('has-capture', showCapture);
 }
@@ -743,11 +1075,75 @@ document.addEventListener('click', (e) => {
   switch (action) {
     case 'filter': setUi({ filter: id }); break;
     case 'toggle-done': {
-      const wasDone = tasks[id]?.column === 'done';
+      const tk = tasks[id];
+      if (!tk) break;
+      const idx = tk.column === 'done' ? -1 : (tk.steps || []).findIndex((x) => !x.done);
+      if (idx >= 0) {
+        const steps = tk.steps.map((x, i) => (i === idx ? { ...x, done: true } : x));
+        const rest = steps.filter((x) => !x.done);
+        if (rest.length) { store.updateTask(id, { steps }); toast(`Step done · next: ${rest[0].text}`); }
+        else { store.updateTask(id, { steps, column: 'done' }); toast('All steps done'); }
+        break;
+      }
+      const wasDone = tk.column === 'done';
       store.toggleDone(id);
-      if (!wasDone) toast('Done');
+      if (!wasDone) toast(pickedIds().includes(id) && openPickCount() === 0 ? `All of today's ${pickCap()} done` : 'Done');
       break;
     }
+    case 'pick': togglePick(id); break;
+    case 'shape-open': store.updatePlan(dayKey(), { shaped: false }); setUi({ scope: 'today' }); window.scrollTo(0, 0); break;
+    case 'shape-done': store.updatePlan(dayKey(), { shaped: true }); setUi({ shapeAll: false }); window.scrollTo(0, 0); break;
+    case 'shape-all': setUi({ shapeAll: true }); break;
+    case 'filters-toggle': setUi({ filtersOpen: !ui.filtersOpen }); break;
+    case 'else-toggle': setUi({ elseOpen: !(ui.elseOpen ?? pickedIds().length === 0) }); break;
+    case 'nudge-dismiss': setUi({ nudgeDismissed: today() }); gapDays = 0; break;
+    case 'reset-snooze': setUi({ resetSnoozed: today() }); break;
+    case 'shutdown-snooze': setUi({ shutdownSnoozed: today() }); break;
+    case 'reset-open': Object.assign(reset, { step: 0, queue: [], i: 0 }); gapDays = 0; location.hash = 'reset'; break;
+    case 'reset-begin': Object.assign(reset, { step: 1, queue: staleTasks().map((x) => x.id), i: 0 }); render(); window.scrollTo(0, 0); break;
+    case 'reset-next': reset.step++; render(); window.scrollTo(0, 0); break;
+    case 'reset-act': {
+      const tk = tasks[id];
+      const how = el.dataset.do;
+      if (tk) {
+        if (how === 'keep') store.updateTask(id, tk.due && tk.due < today() ? { due: null } : {});
+        if (how === 'tomorrow') store.updateTask(id, { due: addDays(today(), 1) });
+        if (how === 'nextweek') store.updateTask(id, { due: addDays(mondayOf(today()), 7) });
+        if (how === 'someday') store.updateTask(id, { due: null, column: 'ideas' });
+        if (how === 'letgo') deleteWithUndo(id);
+      }
+      reset.i++;
+      render();
+      break;
+    }
+    case 'reset-rest': {
+      const rest = reset.queue.slice(reset.i).filter((x) => liveTask(x) && liveTask(x).column !== 'done');
+      rest.forEach((x) => store.updateTask(x, { due: null, column: 'ideas' }));
+      toast(`${rest.length} moved to Someday`);
+      reset.i = reset.queue.length;
+      reset.step = 2;
+      render();
+      window.scrollTo(0, 0);
+      break;
+    }
+    case 'shutdown-open': location.hash = 'shutdown'; break;
+    case 'close-act': {
+      if (el.dataset.do === 'tomorrow') {
+        store.updateTask(id, { due: addDays(today(), 1) });
+        togglePick(id, addDays(today(), 1));
+        toast("Moved to tomorrow");
+      } else {
+        store.updateTask(id, { due: null });
+        toast('Let go — kept on the Board, no date');
+      }
+      const picks = todayPlan().picks || [];
+      if (picks.includes(id)) store.updatePlan(dayKey(), { picks: picks.filter((x) => x !== id) });
+      break;
+    }
+    case 'day-reopen': store.updatePlan(dayKey(), { closed: false }); break;
+    case 'step-add': addStepFromInput(); $('#step-input')?.focus(); break;
+    case 'step-toggle': { const i = Number(el.dataset.i); sheetSteps[i].done = !sheetSteps[i].done; renderSteps(); break; }
+    case 'step-remove': sheetSteps.splice(Number(el.dataset.i), 1); renderSteps(); break;
     case 'edit': if (!dragging) openSheet(id); break;
     case 'habit': store.toggleHabit(el.dataset.date || today(), el.dataset.habit); break;
     case 'theme': store.updateSettings({ appearance: effectiveTheme() === 'night' ? 'day' : 'night' }); break;
@@ -854,6 +1250,16 @@ document.addEventListener('change', async (e) => {
     case 'cal-url': store.updateSettings({ calendar: { ...s.calendar, url: el.value.trim() } }); loadCalendar(true); break;
     case 'cal-token': store.updateSettings({ calendar: { ...s.calendar, token: el.value.trim() } }); loadCalendar(true); loadSuggestions(); break;
     case 'sugg-rules': store.updateSettings({ suggestionRules: el.value }); break;
+    case 'pick-cap': store.updateSettings({ dayPickCount: Math.min(5, Math.max(1, Number(el.value) || 3)) }); break;
+    case 'shutdown-hour': store.updateSettings({ shutdownHour: el.value === '' ? null : Number(el.value) }); break;
+    case 'reset-day': store.updateSettings({ resetDay: Number(el.value) }); break;
+    case 'reset-date': if (el.value) { store.updateTask(el.dataset.id, { due: el.value }); reset.i++; render(); } break;
+    case 'close-date': if (el.value) {
+      store.updateTask(el.dataset.id, { due: el.value });
+      const picks = todayPlan().picks || [];
+      if (picks.includes(el.dataset.id)) store.updatePlan(dayKey(), { picks: picks.filter((x) => x !== el.dataset.id) });
+      toast(`Moved to ${friendly(el.value)}`);
+    } break;
     case 'import': {
       const file = el.files?.[0];
       if (!file) break;
@@ -872,7 +1278,7 @@ document.addEventListener('submit', async (e) => {
   if (kind === 'capture') {
     const input = $('#capture-input');
     const q = input.value.trim();
-    if (!q) { openSheet(null, currentView() === 'today' && ui.scope === 'today' ? { due: today() } : {}); return; }
+    if (!q) { openSheet(null); return; }
     addFromCapture(q);
     input.value = '';
     capturePreview();
@@ -883,6 +1289,25 @@ document.addEventListener('submit', async (e) => {
     store.addTask({ title: q, column: 'ideas' });
     input.value = '';
     toast('Parked in Ideas');
+  } else if (kind === 'shape-new') {
+    const input = form.querySelector('input');
+    const p = parseQuick(input.value.trim(), S().categories);
+    if (!p.title) return;
+    const id = store.addTask({ ...p, column: 'next' });
+    togglePick(id);
+    input.value = '';
+  } else if (kind === 'reset-focus') {
+    const fd = new FormData(form);
+    store.updatePlan(weekKey(), { focus: [0, 1, 2].map((i) => String(fd.get(`f${i}`) || '').trim()).filter(Boolean) });
+    store.updateSettings({ lastReset: today() });
+    reset.step = 4;
+    render();
+    window.scrollTo(0, 0);
+  } else if (kind === 'close-day') {
+    const lines = String(new FormData(form).get('mind') || '').split('\n').map((x) => x.trim()).filter(Boolean);
+    lines.forEach((title) => store.addTask({ title, column: 'ideas' }));
+    store.updatePlan(dayKey(), { closed: true, closedAt: Date.now() });
+    window.scrollTo(0, 0);
   } else if (kind === 'sheet') {
     saveSheet(form);
   } else if (kind === 'signin' && syncApi) {
@@ -901,6 +1326,9 @@ document.addEventListener('submit', async (e) => {
 });
 
 $('#capture-input').addEventListener('input', capturePreview);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.id === 'step-input') { e.preventDefault(); addStepFromInput(); }
+});
 
 // Close the sheet when tapping the dimmed backdrop.
 $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') e.target.close(); });
@@ -941,7 +1369,8 @@ window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); }
 let lastDay = today();
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
-  if (today() !== lastDay) { lastDay = today(); ui.mustsExpanded = false; }
+  if (today() !== lastDay) { lastDay = today(); ui.mustsExpanded = false; ui.elseOpen = undefined; ui.shapeAll = false; }
+  noteOpen();
   render();
   loadCalendar();
   loadSuggestions();
@@ -1009,6 +1438,7 @@ document.addEventListener('click', (e) => {
 }, true);
 
 // ── Start ────────────────────────────────────────────────────
+noteOpen();
 store.init();
 store.subscribe(() => { render(); scheduleContextPush(); });
 render();

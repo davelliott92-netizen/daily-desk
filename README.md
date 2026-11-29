@@ -77,6 +77,29 @@ See `worker/README.md`. It takes about 10 minutes. It can optionally show your i
 - **Work** is hidden outside work hours (set in Settings).
 - **Board:** tap a card to edit or move it. On iPad and Mac, drag cards between columns. The Ideas column can be hidden in Settings or on the Board.
 
+## The daily rhythm (v2)
+
+- **Shape my day.** On your first open each day, Today asks *"What are today's 3?"*
+  - You pick from carried-over, due-soon, in-progress and Must tasks, plus anything unfinished from yesterday's list.
+  - Only unfinished picks count towards the 3, so finishing one makes room for another.
+  - Everything else sits under a folded **If there's time** section.
+  - New tasks are no longer dated for today automatically. The message after adding one offers "Add to today's 3".
+- **Calmer Today.**
+  - Habits sit in one slim row, and category filters hide behind the filter button.
+  - A gentle banner suggests Busy mode or a tidy-up when 5 or more things have carried over, or you've been away 3 or more days.
+- **Weekly reset** (offered on your reset day; Sunday by default). It takes you through:
+  - stale tasks, one card at a time: Keep, Tomorrow, Next week, Someday, Let go, or Pick date;
+  - your week of habits;
+  - up to 3 focus points for the week, shown at the top of Today.
+- **Close the day** (offered from 7pm).
+  - Decide what happens to anything still open: Tomorrow, Later or Let go. "Tomorrow" puts it straight into tomorrow's list.
+  - Tick forgotten habits and note what's on your mind (saved to Ideas).
+- **Steps.**
+  - Any task can be split into steps in the editor, and the row shows the next one.
+  - Ticking the task ticks off its next step.
+  - Short, vague tasks get a gentle "first step" nudge.
+- **Settings → daily rhythm:** list size, close-down time and reset day.
+
 ## Where things live (for making changes)
 
 | You want to change… | Edit this |

@@ -6,10 +6,11 @@
 //   tasks:       { [id]: Task }
 //   habitLog:    { 'YYYY-MM-DD': { [habitId]: true, updatedAt } }
 //   suggestions: { [id]: Suggestion }   ← filled by the daily Claude check (v1.5)
+//   plans:       { 'day-YYYY-MM-DD': { picks, shaped, closed }, 'week-YYYY-MM-DD': { focus } }
 //   settings:    see DEFAULT_SETTINGS in config.js
 //
 // Task: { id, title, notes, category, priority, due, column, prevColumn,
-//         doneAt, createdAt, updatedAt, deleted }
+//         doneAt, createdAt, updatedAt, deleted, steps: [{ id, text, done }] }
 import { DEFAULT_SETTINGS } from './config.js';
 
 const KEY = 'dailydesk.v1';
@@ -21,7 +22,7 @@ const clone = (o) => JSON.parse(JSON.stringify(o));
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 function fresh() {
-  return { tasks: {}, habitLog: {}, suggestions: {}, settings: clone(DEFAULT_SETTINGS) };
+  return { tasks: {}, habitLog: {}, suggestions: {}, plans: {}, settings: clone(DEFAULT_SETTINGS) };
 }
 
 function normalise(s) {
@@ -30,7 +31,7 @@ function normalise(s) {
   out.settings = { ...clone(DEFAULT_SETTINGS), ...(s.settings || {}) };
   out.settings.workHours = { ...DEFAULT_SETTINGS.workHours, ...(out.settings.workHours || {}) };
   out.settings.calendar = { ...DEFAULT_SETTINGS.calendar, ...(out.settings.calendar || {}) };
-  for (const k of ['tasks', 'habitLog', 'suggestions']) if (!out[k] || typeof out[k] !== 'object') out[k] = {};
+  for (const k of ['tasks', 'habitLog', 'suggestions', 'plans']) if (!out[k] || typeof out[k] !== 'object') out[k] = {};
   return out;
 }
 
@@ -52,14 +53,14 @@ function emit() { save(); subscribers.forEach((fn) => fn(state)); }
 function touch(kind, id) { if (hook) hook(kind, id, getItem(kind, id)); }
 
 function bucket(kind) {
-  return { task: state.tasks, habitDay: state.habitLog, suggestion: state.suggestions }[kind];
+  return { task: state.tasks, habitDay: state.habitLog, suggestion: state.suggestions, plan: state.plans }[kind];
 }
 export function getItem(kind, id) {
   return kind === 'settings' ? state.settings : bucket(kind)?.[id];
 }
 export function allItems() {
   const out = [['settings', 'main', state.settings]];
-  for (const kind of ['task', 'habitDay', 'suggestion']) {
+  for (const kind of ['task', 'habitDay', 'suggestion', 'plan']) {
     const b = bucket(kind);
     for (const id in b) out.push([kind, id, b[id]]);
   }
@@ -158,6 +159,15 @@ export function updateSuggestion(id, patch) {
   if (!s) return;
   Object.assign(s, patch, { updatedAt: Date.now() });
   touch('suggestion', id);
+  emit();
+}
+
+// ── Day & week plans ─────────────────────────────────────────
+export const getPlan = (key) => state.plans[key] || null;
+export function updatePlan(key, patch) {
+  const p = state.plans[key] || (state.plans[key] = { id: key });
+  Object.assign(p, patch, { updatedAt: Date.now() });
+  touch('plan', key);
   emit();
 }
 
