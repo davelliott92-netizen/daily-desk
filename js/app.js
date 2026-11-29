@@ -10,7 +10,7 @@ import { startSync } from './sync.js';
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const S = () => store.get().settings;
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.0.1';
 
 // ── Per-device view preferences (not synced) ─────────────────
 const UI_KEY = 'dailydesk.ui';
@@ -999,7 +999,12 @@ function buildContext() {
     accepted: sugg.filter((x) => x.status === 'accepted').map((x) => ({ title: x.title, source: x.source, reason: x.reason })),
     dismissed: sugg.filter((x) => x.status === 'dismissed').map((x) => ({ title: x.title, source: x.source, reason: x.reason })),
     rules: S().suggestionRules || '',
-    removedLearnedRules: S().learnedRulesRemoved || []
+    removedLearnedRules: S().learnedRulesRemoved || [],
+    // For the Home Screen widget (docs/widget): this week's focus and today's list.
+    weekOf: mondayOf(today()),
+    weekFocus: ((store.getPlan(weekKey()) || {}).focus || []).filter(Boolean),
+    today: today(),
+    todayPicks: pickedIds().map((id) => ({ title: liveTask(id).title, done: liveTask(id).column === 'done' }))
   };
 }
 
