@@ -10,7 +10,7 @@ import { startSync } from './sync.js';
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const S = () => store.get().settings;
-const APP_VERSION = '1.6.1';
+const APP_VERSION = '1.7.0';
 
 // ── Per-device view preferences (not synced) ─────────────────
 const UI_KEY = 'dailydesk.ui';
@@ -69,12 +69,26 @@ const byPriority = (a, b) =>
   (a.due || '9999').localeCompare(b.due || '9999') ||
   a.createdAt - b.createdAt;
 
-function toast(msg) {
+function toast(msg, action) {
   const el = $('#toast');
-  el.textContent = msg;
+  el.innerHTML = `<span>${esc(msg)}</span>${action ? `<button type="button" class="toast-action">${esc(action.label)}</button>` : ''}`;
+  el.classList.toggle('has-action', !!action);
+  if (action) el.querySelector('button').onclick = () => { el.classList.remove('show'); action.run(); };
   el.classList.add('show');
   clearTimeout(toast.t);
-  toast.t = setTimeout(() => el.classList.remove('show'), 2200);
+  toast.t = setTimeout(() => el.classList.remove('show'), action ? 5000 : 2200);
+}
+
+// ── Swipe to delete (touch screens) ──────────────────────────
+// Wraps a row or card. Swipe left to reveal Delete; swipe far to delete.
+const swipeWrap = (id, html) =>
+  `<div class="swipe" data-swipe="${id}"><button type="button" class="swipe-delete" data-action="swipe-delete" data-id="${id}" tabindex="-1">Delete</button><div class="swipe-body">${html}</div></div>`;
+
+function deleteWithUndo(id) {
+  const t = store.get().tasks[id];
+  if (!t) return;
+  store.deleteTask(id);
+  toast(`Deleted "${t.title.length > 28 ? t.title.slice(0, 26) + '…' : t.title}"`, { label: 'Undo', run: () => store.updateTask(id, { deleted: false }) });
 }
 
 // ── Shared pieces ────────────────────────────────────────────
@@ -93,14 +107,14 @@ function taskRow(t, { showDue = true } = {}) {
   const c = catOf(t.category);
   const done = t.column === 'done';
   const meta = [c?.name, showDue && t.due ? friendly(t.due) : null, t.column === 'doing' ? 'Doing' : null].filter(Boolean).join(' · ');
-  return `<div class="row ${done ? 'is-done' : ''}">
+  return swipeWrap(t.id, `<div class="row ${done ? 'is-done' : ''}">
     <button type="button" class="check ${done ? 'on' : ''}" data-action="toggle-done" data-id="${t.id}" aria-label="${done ? 'Mark not done' : 'Mark done'}: ${esc(t.title)}">${done ? ICON.tick : ''}</button>
     <button type="button" class="row-main" data-action="edit" data-id="${t.id}">
       <span class="row-title">${esc(t.title)}</span>
       ${meta ? `<span class="row-meta">${c ? dot(c.color) : ''}${esc(meta)}</span>` : ''}
     </button>
     ${done ? '' : prioTag(t.priority)}
-  </div>`;
+  </div>`);
 }
 
 function habitChips(habits, date = today()) {
@@ -265,11 +279,11 @@ function viewToday() {
   </section>
   ${carried.length ? `<section aria-label="Carried over">
     <div class="section-head"><span class="label">Carried over</span><span class="count">${carried.length}</span></div>
-    ${carried.map((x) => `<div class="carried">
+    ${carried.map((x) => swipeWrap(x.id, `<div class="carried">
       <button type="button" class="carried-title" data-action="edit" data-id="${x.id}">${esc(x.title)}<span class="row-meta">from ${esc(friendly(x.due))}</span></button>
       <button type="button" class="btn small tint" data-action="carry-today" data-id="${x.id}">Today</button>
       <button type="button" class="btn small ghost" data-action="let-go" data-id="${x.id}">Let go</button>
-    </div>`).join('')}
+    </div>`)).join('')}
   </section>` : ''}
   ${upcoming.length ? `<section aria-label="Coming up">
     <div class="section-head"><span class="label">Coming up</span></div>
@@ -327,10 +341,10 @@ function viewBoard() {
 
   const card = (t) => {
     const c = catOf(t.category);
-    return `<button type="button" class="card ${t.column === 'done' ? 'is-done' : ''}" draggable="true" data-drag="${t.id}" data-action="edit" data-id="${t.id}">
+    return swipeWrap(t.id, `<button type="button" class="card ${t.column === 'done' ? 'is-done' : ''}" draggable="true" data-drag="${t.id}" data-action="edit" data-id="${t.id}">
       <span class="card-title">${esc(t.title)}</span>
       <span class="card-meta">${c ? `${dot(c.color)}<span class="grow">${esc(c.name)}</span>` : '<span class="grow"></span>'}${t.column !== 'done' && t.due ? `<span>${esc(friendly(t.due))}</span>` : ''}${t.column !== 'done' ? prioTag(t.priority) : ''}</span>
-    </button>`;
+    </button>`);
   };
 
   return `
@@ -757,6 +771,7 @@ document.addEventListener('click', (e) => {
       toast(x.due === today() ? 'Added to Today' : x.due ? `Added to ${colLabel(x.column || 'next')} · due ${friendly(x.due)}` : `Added to ${colLabel(x.column || 'next')}`);
       break;
     }
+    case 'swipe-delete': deleteWithUndo(id); break;
     case 'sugg-dismiss': store.updateSuggestion(id, { status: 'dismissed' }); break;
     case 'habit-core': {
       const habits = s.habits.map((h, i) => (i === Number(id) ? { ...h, core: !h.core } : h));
@@ -815,7 +830,7 @@ document.addEventListener('click', (e) => {
     case 'sign-out': syncApi?.signOut(); break;
     case 'sheet-close': $('#sheet').close(); break;
     case 'sheet-delete': {
-      if (confirm('Delete this task?')) { store.deleteTask(id); $('#sheet').close(); toast('Deleted'); }
+      $('#sheet').close(); deleteWithUndo(id);
       break;
     }
   }
@@ -932,6 +947,66 @@ document.addEventListener('visibilitychange', () => {
   loadSuggestions();
 });
 setInterval(() => { if (today() !== lastDay) { lastDay = today(); render(); loadCalendar(true); } }, 60 * 1000);
+
+// Swipe gesture: follows the finger, locks to horizontal after a few px
+// so normal scrolling is untouched.
+const swipe = { el: null, body: null, x0: 0, y0: 0, dx: 0, base: 0, mode: null, opened: null };
+const REVEAL = 88;
+function closeOpenSwipe(except) {
+  if (swipe.opened && swipe.opened !== except) {
+    swipe.opened.querySelector('.swipe-body').style.transform = '';
+    swipe.opened.classList.remove('open');
+    swipe.opened = null;
+  }
+}
+document.addEventListener('touchstart', (e) => {
+  const el = e.target.closest('.swipe');
+  if (!el || e.target.closest('.swipe-delete')) { if (!e.target.closest('.swipe-delete')) closeOpenSwipe(); return; }
+  closeOpenSwipe(el);
+  const t = e.touches[0];
+  Object.assign(swipe, { el, body: el.querySelector('.swipe-body'), x0: t.clientX, y0: t.clientY, dx: 0, mode: null, base: el.classList.contains('open') ? -REVEAL : 0 });
+}, { passive: true });
+document.addEventListener('touchmove', (e) => {
+  if (!swipe.el) return;
+  const t = e.touches[0];
+  const dx = t.clientX - swipe.x0;
+  const dy = t.clientY - swipe.y0;
+  if (!swipe.mode) {
+    if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+    swipe.mode = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v';
+    if (swipe.mode === 'h') swipe.el.classList.add('dragging-swipe');
+  }
+  if (swipe.mode !== 'h') return;
+  e.preventDefault();
+  swipe.dx = Math.min(0, swipe.base + dx);
+  swipe.body.style.transform = `translateX(${swipe.dx}px)`;
+}, { passive: false });
+document.addEventListener('touchend', () => {
+  if (!swipe.el) return;
+  const { el, body, dx, mode } = swipe;
+  swipe.el = null;
+  el.classList.remove('dragging-swipe');
+  if (mode !== 'h') return;
+  suppressClick = true;
+  setTimeout(() => { suppressClick = false; }, 350);
+  const width = el.offsetWidth;
+  if (dx < -width * 0.55) {
+    body.style.transform = `translateX(${-width}px)`;
+    setTimeout(() => deleteWithUndo(el.dataset.swipe), 160);
+  } else if (dx < -REVEAL / 2) {
+    body.style.transform = `translateX(${-REVEAL}px)`;
+    el.classList.add('open');
+    swipe.opened = el;
+  } else {
+    body.style.transform = '';
+    el.classList.remove('open');
+    if (swipe.opened === el) swipe.opened = null;
+  }
+});
+let suppressClick = false;
+document.addEventListener('click', (e) => {
+  if (suppressClick && !e.target.closest('.swipe-delete')) { e.stopPropagation(); e.preventDefault(); }
+}, true);
 
 // ── Start ────────────────────────────────────────────────────
 store.init();
