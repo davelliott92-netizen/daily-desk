@@ -100,11 +100,27 @@ See `worker/README.md`. It takes about 10 minutes. It can optionally show your i
   - Short, vague tasks get a gentle "first step" nudge.
 - **Settings → daily rhythm:** list size, close-down time and reset day.
 
+## Themes
+
+Choose a theme in **Settings → Theme**. It syncs to all your devices.
+Day / Night / Auto still apply, and the layout never changes.
+
+| Theme | Feel | Fonts |
+|---|---|---|
+| **Paper** | Warm paper, Rosso Namib and navy | Inter |
+| **Gallery** | White wall, heavy black type, electric blue | Schibsted Grotesk + Inter |
+| **Biennale** | Ultramarine field with coral, deep oxblood at night | Hanken Grotesk + DM Mono |
+| **Signal** | Safety-orange header, condensed capitals, serif text | Barlow Condensed + Source Serif 4 |
+
+Theme colours live at the bottom of `css/app.css` (search for the theme
+name). The Settings tiles, the status-bar colour and the widget use the copies
+in `js/config.js` (`THEMES`). The Home Screen widget follows the chosen theme.
+
 ## Where things live (for making changes)
 
 | You want to change… | Edit this |
 |---|---|
-| Colours (day and night) | `css/app.css` — the two token blocks at the top |
+| Colours (day and night) | `css/app.css`: the token blocks at the top (Paper) and the themes at the bottom |
 | Board columns, priority names, default habits and categories | `js/config.js` |
 | What appears on Today / Busy / Board / Habits / Settings | `js/app.js` — one function per screen (`viewToday`, `viewBusy`, `viewBoard`, `viewHabits`, `viewSettings`) |
 | Quick-add shortcuts (`#`, `!`, dates) | `js/parse.js` |

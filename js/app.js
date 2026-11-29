@@ -2,7 +2,7 @@
 // Each screen is a function that returns HTML. Buttons carry
 // data-action="…" and are handled in one place at the bottom.
 import * as store from './store.js';
-import { COLUMNS, PRIORITIES, CATEGORY_COLOURS, firebaseConfig } from './config.js';
+import { COLUMNS, PRIORITIES, CATEGORY_COLOURS, THEMES, firebaseConfig } from './config.js';
 import { parseQuick } from './parse.js';
 import { today, addDays, friendly, diffDays, ymd, parseYmd, mondayOf } from './dates.js';
 import { startSync } from './sync.js';
@@ -10,7 +10,7 @@ import { startSync } from './sync.js';
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const S = () => store.get().settings;
-const APP_VERSION = '2.0.1';
+const APP_VERSION = '2.1.0';
 
 // ── Per-device view preferences (not synced) ─────────────────
 const UI_KEY = 'dailydesk.ui';
@@ -712,6 +712,21 @@ function viewSettings() {
   <header class="head"><h1>Settings</h1></header>
 
   <section class="settings-block">
+    <div class="label">Theme</div>
+    <div class="skins" role="radiogroup" aria-label="Theme">
+      ${Object.entries(THEMES).map(([key, th]) => {
+        const c = th[effectiveTheme() === 'night' ? 'night' : 'day'];
+        const on = skinOf() === key;
+        return `<button type="button" role="radio" aria-checked="${on}" class="skin ${on ? 'on' : ''}" data-action="skin" data-id="${key}">
+          <span class="skin-swatch" aria-hidden="true"><span style="background:${c.hero || c.bg}"></span><span style="background:${c.accent}"></span><span style="background:${c.state}"></span></span>
+          <span class="skin-name">${esc(th.label)}</span><span class="skin-note">${esc(th.note)}</span>
+        </button>`;
+      }).join('')}
+    </div>
+    <p class="muted small">Same layout, different mood. Syncs to all your devices. Day and Night below still apply.</p>
+  </section>
+
+  <section class="settings-block">
     <div class="label">Appearance</div>
     <div class="seg" role="radiogroup" aria-label="Appearance" style="--n:3">
       ${[['auto', 'Auto'], ['day', 'Day'], ['night', 'Night']].map(([v, l]) => `<button type="button" role="radio" aria-checked="${s.appearance === v}" class="${s.appearance === v ? 'on' : ''}" data-action="appearance" data-id="${v}">${l}</button>`).join('')}
@@ -1004,7 +1019,8 @@ function buildContext() {
     weekOf: mondayOf(today()),
     weekFocus: ((store.getPlan(weekKey()) || {}).focus || []).filter(Boolean),
     today: today(),
-    todayPicks: pickedIds().map((id) => ({ title: liveTask(id).title, done: liveTask(id).column === 'done' }))
+    todayPicks: pickedIds().map((id) => ({ title: liveTask(id).title, done: liveTask(id).column === 'done' })),
+    widgetTheme: { name: skinOf(), day: THEMES[skinOf()].day, night: THEMES[skinOf()].night }
   };
 }
 
@@ -1030,10 +1046,18 @@ function effectiveTheme() {
   const a = S().appearance;
   return a === 'auto' ? (darkQuery.matches ? 'night' : 'day') : a;
 }
+const skinOf = () => (THEMES[S().skin] ? S().skin : 'paper');
 function applyTheme() {
-  document.documentElement.dataset.theme = S().appearance;
-  const color = effectiveTheme() === 'night' ? '#121212' : '#F5F2EC';
-  document.querySelectorAll('meta[name=theme-color]').forEach((m) => m.setAttribute('content', color));
+  const root = document.documentElement;
+  const skin = skinOf();
+  root.dataset.theme = S().appearance;
+  if (skin === 'paper') delete root.dataset.skin; else root.dataset.skin = skin;
+  // Load a theme's fonts only when it's in use.
+  const fonts = THEMES[skin].fonts;
+  const link = $('#skin-fonts');
+  if (fonts && link.getAttribute('href') !== fonts) link.setAttribute('href', fonts);
+  const mode = THEMES[skin][effectiveTheme() === 'night' ? 'night' : 'day'];
+  document.querySelectorAll('meta[name=theme-color]').forEach((m) => m.setAttribute('content', mode.hero || mode.bg));
 }
 darkQuery.addEventListener?.('change', () => render());
 
@@ -1162,6 +1186,7 @@ document.addEventListener('click', (e) => {
     case 'range': setUi({ habitRange: Number(id) }); break;
     case 'go': location.hash = id; break;
     case 'appearance': store.updateSettings({ appearance: id }); break;
+    case 'skin': store.updateSettings({ skin: id }); toast(`${THEMES[id].label} theme`); break;
     case 'sugg-expand': setUi({ suggExpanded: true }); break;
     case 'sugg-accept': {
       const x = store.get().suggestions[id];

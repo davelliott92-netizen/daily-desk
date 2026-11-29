@@ -13,14 +13,23 @@ const HELPER = 'https://desk-calendar.davelliott92.workers.dev';
 const APP_URL = 'https://davelliott92-netizen.github.io/daily-desk/#today';
 const KEY = 'dailydesk_helper_token';
 
-// Palette (day / night), matching the app
-const C = {
-  bg: Color.dynamic(new Color('#F5F2EC'), new Color('#121212')),
-  ink: Color.dynamic(new Color('#1E2229'), new Color('#EDE9E3')),
-  muted: Color.dynamic(new Color('#5F5C57'), new Color('#A6A099')),
-  namib: Color.dynamic(new Color('#A2503F'), new Color('#E39A84')),
-  navy: Color.dynamic(new Color('#1F3A5F'), new Color('#9DB4DD'))
+// Palette (day / night). Follows the theme chosen in the app; Paper until
+// the app has shared its theme.
+const PAPER = {
+  day: { bg: '#F5F2EC', ink: '#1E2229', muted: '#5F5C57', accent: '#A2503F', state: '#1F3A5F' },
+  night: { bg: '#121212', ink: '#EDE9E3', muted: '#A6A099', accent: '#E39A84', state: '#9DB4DD' }
 };
+let C = {};
+function setPalette(theme) {
+  const t = theme && theme.day && theme.night ? theme : PAPER;
+  const dyn = (k, dk = k) => Color.dynamic(new Color(t.day[dk] || PAPER.day[k]), new Color(t.night[k] || PAPER.night[k]));
+  // Signal's day theme uses its orange header colour as the widget background.
+  C = { bg: dyn('bg', t.day.hero ? 'hero' : 'bg'), ink: t.day.hero ? Color.dynamic(new Color('#111111'), new Color(t.night.ink)) : dyn('ink'),
+    muted: t.day.hero ? Color.dynamic(new Color('#3A1A00'), new Color(t.night.muted)) : dyn('muted'),
+    namib: t.day.hero ? Color.dynamic(new Color('#111111'), new Color(t.night.accent)) : dyn('accent'),
+    navy: t.day.hero ? Color.dynamic(new Color('#111111'), new Color(t.night.state)) : dyn('state') };
+}
+setPalette(null);
 
 async function getToken() {
   if (Keychain.contains(KEY)) return Keychain.get(KEY);
@@ -95,6 +104,7 @@ async function build() {
 
   const token = await getToken();
   const data = token ? await loadData(token) : { error: 'Open Scriptable and run this script once to set it up.' };
+  setPalette(data.widgetTheme);
   const now = new Date();
   const week = data.weekOf === mondayOf(now) ? (data.weekFocus || []) : [];
   const picks = data.today === ymd(now) ? (data.todayPicks || []) : [];

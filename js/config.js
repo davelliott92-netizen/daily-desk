@@ -40,6 +40,7 @@ export const CATEGORY_COLOURS = ['namib', 'sage', 'ochre', 'navy', 'grey', 'plum
 // 5. STARTING SETTINGS (only used the very first time the app opens).
 export const DEFAULT_SETTINGS = {
   appearance: 'auto',           // 'auto' | 'day' | 'night'
+  skin: 'paper',                // theme: 'paper' | 'gallery' | 'biennale' | 'signal'
   showIdeas: true,              // show the Ideas column on the Board
   busyMode: false,
   busyMustCount: 3,             // how many Musts Busy mode shows before "+N more"
@@ -72,4 +73,35 @@ export const DEFAULT_SETTINGS = {
   suggestionRules: '',
   learnedRulesRemoved: [],
   updatedAt: 0
+};
+
+// 6. THEMES. Colours for the app itself live in css/app.css (search for
+//    the theme name). These copies feed the Settings preview tiles, the
+//    phone's status-bar colour and the Home Screen widget.
+const GF = 'https://fonts.googleapis.com/css2?display=swap&family=';
+export const THEMES = {
+  paper: {
+    label: 'Paper', note: 'Warm paper · Namib & navy',
+    fonts: null, // Inter + JetBrains Mono are always loaded
+    day: { bg: '#F5F2EC', ink: '#1E2229', muted: '#5F5C57', accent: '#A2503F', state: '#1F3A5F', hero: null },
+    night: { bg: '#121212', ink: '#EDE9E3', muted: '#A6A099', accent: '#E39A84', state: '#9DB4DD', hero: null }
+  },
+  gallery: {
+    label: 'Gallery', note: 'White wall · electric blue',
+    fonts: GF + 'Schibsted+Grotesk:wght@700;800',
+    day: { bg: '#FFFFFF', ink: '#0A0A0A', muted: '#5C5C5C', accent: '#2340F5', state: '#0A0A0A', hero: null },
+    night: { bg: '#000000', ink: '#F5F5F3', muted: '#A3A3A0', accent: '#8C9BFF', state: '#F5F5F3', hero: null }
+  },
+  biennale: {
+    label: 'Biennale', note: 'Ultramarine & coral · oxblood at night',
+    fonts: GF + 'Hanken+Grotesk:wght@400;500;600;700&family=DM+Mono:wght@400;500',
+    day: { bg: '#0B1CA0', ink: '#F4EFE6', muted: '#B8BEEB', accent: '#F07A5C', state: '#F4EFE6', hero: null },
+    night: { bg: '#2B0A07', ink: '#F4E7E0', muted: '#D1A79C', accent: '#F07A5C', state: '#F4E7E0', hero: null }
+  },
+  signal: {
+    label: 'Signal', note: 'Safety orange · condensed caps & serif',
+    fonts: GF + 'Barlow+Condensed:wght@600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=IBM+Plex+Mono:wght@400;500',
+    day: { bg: '#FAF7F2', ink: '#111111', muted: '#5E5A55', accent: '#FF5A00', state: '#111111', hero: '#FF5A00' },
+    night: { bg: '#0D0D0D', ink: '#F2EEE8', muted: '#A39E97', accent: '#FF6A1A', state: '#F2EEE8', hero: null }
+  }
 };
