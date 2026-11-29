@@ -10,7 +10,7 @@ import { startSync } from './sync.js';
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const S = () => store.get().settings;
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.6.1';
 
 // ── Per-device view preferences (not synced) ─────────────────
 const UI_KEY = 'dailydesk.ui';
@@ -125,10 +125,13 @@ function calendarStrip() {
   </div>`;
 }
 
+const normTitle = (t) => String(t || '').trim().toLowerCase().replace(/\s+/g, ' ');
+const hasTaskTitled = (title) => Object.values(store.get().tasks).some((t) => !t.deleted && normTitle(t.title) === normTitle(title));
+
 function openSuggestions() {
   const now = Date.now();
   return Object.values(store.get().suggestions)
-    .filter((x) => !x.deleted && !x.status && now - (x.createdAt || 0) < 3 * 864e5)
+    .filter((x) => !x.deleted && !x.status && now - (x.createdAt || 0) < 3 * 864e5 && !hasTaskTitled(x.title))
     .sort((a, b) => (b.score || 0) - (a.score || 0) || (a.createdAt || 0) - (b.createdAt || 0));
 }
 
@@ -748,6 +751,7 @@ document.addEventListener('click', (e) => {
     case 'sugg-accept': {
       const x = store.get().suggestions[id];
       if (!x) break;
+      if (hasTaskTitled(x.title)) { store.updateSuggestion(id, { status: 'accepted' }); toast('Already on your list'); break; }
       store.addTask({ title: x.title, category: x.category || null, priority: x.priority || null, due: x.due || null, column: x.column || 'next', notes: [x.reason, x.source].filter(Boolean).join(' — ') });
       store.updateSuggestion(id, { status: 'accepted' });
       toast(x.due === today() ? 'Added to Today' : x.due ? `Added to ${colLabel(x.column || 'next')} · due ${friendly(x.due)}` : `Added to ${colLabel(x.column || 'next')}`);

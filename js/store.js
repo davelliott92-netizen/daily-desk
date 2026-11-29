@@ -73,6 +73,8 @@ export function applyRemote(kind, id, data) {
   if (kind !== 'settings' && !bucket(kind)) return false;
   const local = getItem(kind, id);
   if (local && (local.updatedAt || 0) >= (data.updatedAt || 0)) return false;
+  // Once a suggestion has been added or dismissed, it stays that way.
+  if (kind === 'suggestion' && local && local.status && !data.status) return false;
   if (kind === 'settings') state.settings = normalise({ settings: data }).settings;
   else bucket(kind)[id] = data;
   return true;
@@ -138,9 +140,13 @@ export function addSuggestions(list) {
       id: String(s.id), title: String(s.title), reason: s.reason || '', source: s.source || '',
       category: s.category || null, priority: s.priority || null, due: s.due || null,
       column: s.column || 'next', score: Number(s.score) || 0,
-      createdAt: Date.parse(s.createdAt) || now, status: null, deleted: false, updatedAt: now
+      createdAt: Date.parse(s.createdAt) || now, status: null, deleted: false,
+      // Stamp with the helper's time, not 'now', so a device collecting late
+      // can never overwrite an Add/Dismiss made on another device.
+      updatedAt: Date.parse(s.createdAt) || 0
     };
-    touch('suggestion', s.id);
+    // Not synced: every device collects these from the helper itself.
+    // Only your Add / Dismiss choice (updateSuggestion) is synced.
     added++;
   }
   if (added) emit();
