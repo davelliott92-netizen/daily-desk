@@ -10,7 +10,7 @@ import { startSync } from './sync.js';
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const S = () => store.get().settings;
-const APP_VERSION = '2.2.0';
+const APP_VERSION = '2.2.1';
 
 // ── Per-device view preferences (not synced) ─────────────────
 const UI_KEY = 'dailydesk.ui';
@@ -820,8 +820,8 @@ function viewSettings() {
   <section class="settings-block">
     <div class="label">Suggestions helper</div>
     <p class="muted small">Your helper's address and password (see worker/README.md).</p>
-    <label class="field"><span class="label">Helper address</span><input type="url" value="${esc(s.calendar.url)}" data-change="cal-url" placeholder="https://…workers.dev"></label>
-    <label class="field"><span class="label">Helper password</span><input type="password" value="${esc(s.calendar.token)}" data-change="cal-token" autocomplete="off"></label>
+    <label class="field"><span class="label">Helper address</span><input type="text" inputmode="url" name="desk-helper-address" value="${esc(s.calendar.url)}" data-change="cal-url" placeholder="https://…workers.dev" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true"></label>
+    <label class="field"><span class="label">Helper password</span><input type="password" name="desk-helper-key" value="${esc(s.calendar.token)}" data-change="cal-token" autocomplete="off" data-1p-ignore data-lpignore="true"></label>
     ${s.calendar.url ? `<button type="button" class="btn" data-action="cal-refresh">Check now</button>
       <p class="muted small">${calendar.state === 'off' ? 'Connected. (No calendars set up — that\'s fine.)' : calendar.state === 'ok' ? `Last checked ${new Date(calendar.checkedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.` : calendar.state === 'error' ? `Last check failed: ${esc(calendar.error)}` : ''}</p>` : ''}
   </section>
@@ -1307,8 +1307,23 @@ document.addEventListener('change', async (e) => {
     case 'habit-name': if (el.value.trim()) store.updateSettings({ habits: s.habits.map((h, j) => (j === i ? { ...h, name: el.value.trim() } : h)) }); break;
     case 'habit-cap': store.updateSettings({ habitCap: Math.min(12, Math.max(1, Number(el.value) || 6)) }); break;
     case 'cat-name': if (el.value.trim()) store.updateSettings({ categories: s.categories.map((c, j) => (j === i ? { ...c, name: el.value.trim() } : c)) }); break;
-    case 'cal-url': store.updateSettings({ calendar: { ...s.calendar, url: el.value.trim() } }); loadCalendar(true); break;
-    case 'cal-token': store.updateSettings({ calendar: { ...s.calendar, token: el.value.trim() } }); loadCalendar(true); loadSuggestions(); break;
+    case 'cal-url': {
+      const url = el.value.trim();
+      // Guard against autofill dropping an email or username in here.
+      if (url && !/^https:\/\/[^\s@]+$/i.test(url)) {
+        toast('That doesn\'t look like the helper address — it should start with https://');
+        el.value = s.calendar.url;
+        break;
+      }
+      store.updateSettings({ calendar: { ...s.calendar, url } }); loadCalendar(true); loadSuggestions();
+      break;
+    }
+    case 'cal-token': {
+      const token = el.value.trim();
+      if (!token && s.calendar.token && !confirm('Clear the helper password?')) { el.value = s.calendar.token; break; }
+      store.updateSettings({ calendar: { ...s.calendar, token } }); loadCalendar(true); loadSuggestions();
+      break;
+    }
     case 'sugg-rules': store.updateSettings({ suggestionRules: el.value }); break;
     case 'pick-cap': store.updateSettings({ dayPickCount: Math.min(5, Math.max(1, Number(el.value) || 3)) }); break;
     case 'shutdown-hour': store.updateSettings({ shutdownHour: el.value === '' ? null : Number(el.value) }); break;

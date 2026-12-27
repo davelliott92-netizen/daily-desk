@@ -56,7 +56,7 @@ async function loadData(token) {
     req.headers = { Authorization: `Bearer ${token}` };
     req.timeoutInterval = 15;
     const data = await req.loadJSON();
-    if (req.response && req.response.statusCode === 401) return { error: 'Wrong helper password — run the script in Scriptable to re-enter it.' };
+    if (req.response && req.response.statusCode === 401) return { wrongToken: true, error: 'Wrong helper password — tap ▶ on this script in Scriptable to re-enter it.' };
     fm.writeString(cachePath, JSON.stringify(data));
     return data;
   } catch (e) {
@@ -104,8 +104,14 @@ async function build() {
   w.url = APP_URL;
   w.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000);
 
-  const token = await getToken();
-  const data = token ? await loadData(token) : { error: 'Open Scriptable and run this script once to set it up.' };
+  let token = await getToken();
+  let data = token ? await loadData(token) : { error: 'Open Scriptable and run this script once to set it up.' };
+  // Wrong password? When run inside Scriptable, forget it and ask again.
+  if (data.wrongToken && config.runsInApp) {
+    Keychain.remove(KEY);
+    token = await getToken();
+    data = token ? await loadData(token) : { error: 'No password entered.' };
+  }
   setPalette(data.widgetTheme);
   const now = new Date();
   const week = data.weekOf === mondayOf(now) ? (data.weekFocus || []) : [];
