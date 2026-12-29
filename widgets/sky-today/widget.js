@@ -83,8 +83,10 @@ const read = ctx => {
   // An hour is wet when rain is more likely than not.
   const wet = cut(w.rain).map(v => v >= 50), turn = wet.findIndex(v => v !== wet[0]), wetAt = wet[0] ? 0 : turn, what = wetAt >= 0 && snowy(cut(w.codes)[wetAt]) ? "Snow" : "Rain";
   const verdict = (wet[0] ? what : "Dry") + (turn < 0 ? " for 24 hours" : " until " + hourAt(turn));
+  // The device can give its last known place. Say so once that is 3 hours old.
+  const old = w.seen ? Math.floor((now - w.seen) / HOUR) : 0, stale = old < 3 ? "" : old < 48 ? "Place " + old + "h old" : "Place " + Math.floor(old / 24) + "d old";
   const left = Math.max(0, Math.round((to - now) / 60000));
-  return { w, i, deg, wind, clock, hourAt, day, light, code, k: Math.min(1, Math.max(0, (now - from) / (to - from))), from, to, verdict, temps: cut(w.temp).map(deg), rains: cut(w.rain), winds: cut(w.wind).map(wind),
+  return { w, i, stale, deg, wind, clock, hourAt, day, light, code, k: Math.min(1, Math.max(0, (now - from) / (to - from))), from, to, verdict, temps: cut(w.temp).map(deg), rains: cut(w.rain), winds: cut(w.wind).map(wind),
     now: deg(temp) + (F ? "°F" : "°C"), unit: miles ? "mph" : "km/h", sunLine: (light ? "Sunset " : "Sunrise ") + clock(to), left: Math.floor(left / 60) + "h " + left % 60 + "m to " + (light ? "sunset" : "sunrise"), moon: moonAt(now, zone), zone };
 };
 const skyFor = (code, light) => SKIES[!light ? "night" : rainy(code) || snowy(code) ? "wet" : code >= 3 ? "grey" : "sun"];
@@ -96,22 +98,28 @@ const seek = async name => { const get = async q => { const r = await fetch("htt
 
 widget = {
   layout: 2,
-  settings: { location: { title: "Location", type: "text", default: "London", reload: true } },
+  settings: { location: { title: "Location", type: "text", default: "", reload: true } },
   perSettings: ["w", "place", "missing"],
-  initialState: { w: null, place: "", missing: false },
+  initialState: { w: null, place: "", missing: "" },
   refreshMinutes: 30,
   async load(ctx) {
-    const name = String(settingsOf(ctx).location || "London").trim() || "London";
-    const spot = /^london$/i.test(name) ? { latitude: 51.51, longitude: -0.13, name: "London" } : await seek(name);
-    if (!spot) { ctx.state.w = null; ctx.state.missing = true; return; }
+    // A place typed in Edit Widget wins. With none, the forecast follows the device.
+    const name = String(settingsOf(ctx).location ?? "").trim();
+    let spot, seen = 0;
+    if (name) { spot = await seek(name); if (!spot) { ctx.state.w = null; ctx.state.missing = "City not found"; return; } }
+    else {
+      let here;
+      try { here = await location.current({ maxAge: 600, place: true }); } catch (e) { if (!ctx.state.w) throw e; ctx.state.w = null; ctx.state.place = ""; ctx.state.missing = "No location yet"; return; }
+      spot = { latitude: here.latitude, longitude: here.longitude, name: here.place?.city ?? here.place?.region ?? "Here" }; seen = here.timestamp;
+    }
     const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude=" + spot.latitude.toFixed(2) + "&longitude=" + spot.longitude.toFixed(2)
       + "&current=temperature_2m,weather_code&hourly=temperature_2m,precipitation_probability,wind_speed_10m,weather_code&past_hours=1&forecast_hours=36"
       + "&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max,sunrise,sunset&forecast_days=7&timezone=auto&timeformat=unixtime");
     if (!r.ok) throw new Error("HTTP " + r.status + " for the forecast: " + (await r.text()).slice(0, 200));
     const d = await r.json(), h = d.hourly, y = d.daily, whole = a => a.map(v => Math.round(v ?? 0));
-    ctx.state.w = { zone: d.timezone, at: d.current.time * 1000, now: d.current.temperature_2m, code: d.current.weather_code, t0: h.time[0] * 1000, temp: h.temperature_2m.map((v, i, a) => v ?? a[i - 1] ?? 0), rain: whole(h.precipitation_probability), wind: whole(h.wind_speed_10m), codes: whole(h.weather_code),
+    ctx.state.w = { seen, zone: d.timezone, at: d.current.time * 1000, now: d.current.temperature_2m, code: d.current.weather_code, t0: h.time[0] * 1000, temp: h.temperature_2m.map((v, i, a) => v ?? a[i - 1] ?? 0), rain: whole(h.precipitation_probability), wind: whole(h.wind_speed_10m), codes: whole(h.weather_code),
       days: y.time.map((t, i) => ({ at: t * 1000, hi: y.temperature_2m_max[i], lo: y.temperature_2m_min[i], code: y.weather_code[i], rain: y.precipitation_probability_max[i] ?? 0, rise: y.sunrise[i] * 1000, set: y.sunset[i] * 1000 })) };
-    ctx.state.place = spot.name + (spot.country && !/^london$/i.test(name) ? ", " + (/^(US|CA|AU)$/.test(spot.country_code) && spot.admin1 ? spot.admin1 : spot.country) : ""); ctx.state.missing = false;
+    ctx.state.place = spot.name + (spot.country ? ", " + (/^(US|CA|AU)$/.test(spot.country_code) && spot.admin1 ? spot.admin1 : spot.country_code === "GB" ? "UK" : spot.country.length > 9 ? spot.country_code : spot.country) : ""); ctx.state.missing = "";
   },
   actions: { async refresh(ctx) { await widget.load(ctx); } },
   leftOut: { small: ["refresh"] },
@@ -120,7 +128,7 @@ widget = {
     circular: ctx => { if (!ctx.state.w) return Icon("sun-horizon", { font: 28, label: "Sky" }); const s = read(ctx), lo = Math.min(...s.temps), hi = Math.max(...s.temps, lo + 1);
       return Gauge({ value: Math.min(hi, Math.max(lo, parseInt(s.now))), min: lo, max: hi, valueLabel: parseInt(s.now) + "°", label: "Temperature", style: "circular" }); },
     rectangular: ctx => { const s = ctx.state.w ? read(ctx) : null, l = (v, weight) => Text(v, { font: 15, weight, lineLimit: 1, minScale: 0.8 });
-      return VStack({ align: "leading", spacing: 0, ...LEFT }, l(s ? s.now + " " + ctx.state.place : "Sky today", "semibold"), l(s ? s.verdict : "No forecast yet"), s ? l(s.sunLine) : null); },
+      return VStack({ align: "leading", spacing: 0, ...LEFT }, l(s ? s.now + " " + ctx.state.place.split(",")[0] : "Sky today", "semibold"), l(s ? s.verdict : "No forecast yet"), s ? l(s.sunLine) : null); },
     inline: ctx => Text(ctx.state.w ? read(ctx).now + " " + read(ctx).verdict : "No forecast yet"),
   },
   extraWide: ctx => widget.render(ctx),
@@ -129,15 +137,15 @@ widget = {
     const { t, second, round, root } = system({ ground: skyFor(s ? s.code : 0, light), well: TRACK, ink: INK, gray: SOFT, accent: light ? SUN : MOON, muted: "#FFFFFFC7" });
     // The motif. Its left end is sunrise and its right end sunset (by night the other way round). The disc stands where the time is.
     const dome = (r, ...kids) => { const k = s ? s.k : 0.5, a = Math.PI * k, d = f === "small" ? 14 : f === "medium" ? 20 : 24, tone = light ? SUN : MOON;
-      return ZStack({ align: "bottom", width: r * 2, height: r + d / 2, label: s ? s.sunLine : "Sky" },
+      return ZStack({ align: "bottom", width: r * 2, height: r + d / 2, label: "The sun or moon on its arc" },
         ZStack({ align: "topLeading", width: r * 2, height: r }, draw([["A", 0.5, 1, 1, 180, 360], ["Z"]], r * 2, r, { fill: "#FFFFFF1A" }), draw([["A", 0.5, 1, 1, 180, 360]], r * 2, r, line(TRACK, 4)),
           s && k > 0.02 ? draw([["A", 0.5, 1, 1, 180, 180 + 180 * k]], r * 2, r, line(tone, 4)) : null,
           ZStack({ width: d, height: d, offset: { x: r - r * Math.cos(a) - d / 2, y: r - r * Math.sin(a) - d / 2 } }, Circle({ fill: tone, width: d, height: d }))),
         VStack({ spacing: 0, padding: { bottom: 2 } }, kids)); };
-    if (!s) { const big = f !== "small" && f !== "medium"; return VStack({ ...root, spacing: 12 }, Spacer({ minLength: 0 }), dome(big ? 110 : 52), t(ctx.state.missing ? "City not found" : ctx.loadError ? "No forecast yet" : "Sky today", big ? 20 : 15, "semibold"), Spacer({ minLength: 0 })); }
+    if (!s) { const big = f !== "small" && f !== "medium"; return VStack({ ...root, spacing: 12 }, Spacer({ minLength: 0 }), dome(big ? 110 : 52), t(ctx.state.missing ? ctx.state.missing : ctx.loadError ? "No forecast yet" : "Sky today", big ? 20 : 15, "semibold"), Spacer({ minLength: 0 })); }
 
-    const place = (font, w) => second(ctx.state.place, font, { minScale: 0.7, maxWidth: w }), temp = font => t(s.now, font, "bold", { accentable: true, contentTransition: "numericText" });
-    if (f === "small") return VStack({ ...root, spacing: 0 }, dome(61, place(13, 60), temp(28)), Spacer({ minLength: 0 }), t(s.verdict, 15, "semibold", { minScale: 0.8 }), second(s.sunLine, 13, { padding: { top: 4 } }));
+    const place = (font, o) => second(ctx.state.place, font, { minScale: 0.75, ...o }), temp = font => t(s.now, font, "bold", { accentable: true, contentTransition: "numericText" });
+    if (f === "small") return VStack({ ...root, spacing: 0 }, dome(50, temp(28)), Spacer({ minLength: 0 }), place(13, { padding: { bottom: 4 } }), t(s.verdict, 15, "semibold", { minScale: 0.8 }), second(s.stale || s.sunLine, 13, { padding: { top: 4 } }));
 
     // The strips: 24 columns for the next 24 hours, the same columns in each, so that they read down.
     const again = round("arrow-clockwise", "Refresh", "refresh", {}, { frameAlign: "topTrailing" });
@@ -149,19 +157,20 @@ widget = {
     const gust = Math.max(...s.winds), most = Math.max(...s.rains), lo = Math.min(...s.temps), hi = Math.max(...s.temps);
 
     if (f === "medium") { const w = W - 40 - 136 - 24; return HStack({ ...root, spacing: 24 },
-      VStack({ spacing: 0, width: 136, maxHeight: "infinity" }, dome(68, place(15, 60), temp(28)), ends(136), Spacer({ minLength: 0 }), second("Wind " + s.winds[0] + " " + s.unit, 15)),
-      VStack({ align: "leading", spacing: 0, width: w, maxHeight: "infinity" }, HStack({ align: "top", spacing: 0, height: 32 }, t(s.verdict, 15, "semibold", { minScale: 0.8, ...LEFT }), again), curve(s.temps, w, 34, SUN), Spacer({ minLength: 0 }), bars(s.rains, 100, w, 30, WET), Spacer({ minLength: 0 }), hours(w, 8))); }
+      VStack({ spacing: 0, width: 136, maxHeight: "infinity" }, dome(68, temp(34)), ends(136), Spacer({ minLength: 0 }), second(s.stale || "Wind " + s.winds[0] + " " + s.unit, 15)),
+      VStack({ align: "leading", spacing: 0, width: w, maxHeight: "infinity" }, HStack({ align: "top", spacing: 0, height: 38 }, VStack({ align: "leading", spacing: 4 }, place(13, LEFT), t(s.verdict, 15, "semibold", { minScale: 0.8, ...LEFT })), again), curve(s.temps, w, 28, SUN), Spacer({ minLength: 0 }), bars(s.rains, 100, w, 24, WET), Spacer({ minLength: 0 }), hours(w, 8))); }
 
-    const wide = f === "extraWide", w = wide ? Math.floor((W - 72) / 2) : W - 40, r = 78, side = w - r * 2 - 24, m = s.moon;
+    const wide = f === "extraWide", w = wide ? Math.floor((W - 72) / 2) : W - 40, r = 72, side = w - r * 2 - 24, m = s.moon;
     const strip = (name, note, graph) => VStack({ align: "leading", spacing: 4 }, HStack({ spacing: 8, width: w }, t(name, 13, "semibold", LEFT), second(note, 13)), graph);
     const phase = m.name[0] + m.name.slice(1).toLowerCase();
     const main = VStack({ align: "leading", spacing: 0, width: w, height: 318 },
-      HStack({ align: "top", spacing: 24, height: 110 }, VStack({ spacing: 2, width: r * 2 }, dome(r, place(15, 76), temp(34)), ends(r * 2)),
-        VStack({ align: "leading", spacing: 0, width: side, height: 110 }, HStack({ align: "top", spacing: 0 }, t(s.verdict, 17, "semibold", { lineLimit: 2, ...LEFT }), wide ? null : again), second(word(s.code), 15, { padding: { top: 8 } }), Spacer({ minLength: 0 }),
+      HStack({ align: "top", spacing: 8, height: 32 }, t(ctx.state.place, 17, "semibold", { minScale: 0.8, ...LEFT }), wide ? null : again),
+      HStack({ align: "top", spacing: 24, height: 102 }, VStack({ spacing: 2, width: r * 2 }, dome(r, temp(34)), ends(r * 2)),
+        VStack({ align: "leading", spacing: 0, width: side, height: 102 }, t(s.verdict, 17, "semibold", { lineLimit: 2, ...LEFT }), second(s.stale || word(s.code), 15, { padding: { top: 8 } }), Spacer({ minLength: 0 }),
           wide ? second(s.left, 13) : HStack({ spacing: 8 }, moonDisc(m, 24), second(phase, 13, { lineLimit: 2, ...LEFT })))),
-      Spacer({ minLength: 0 }), strip("Temperature", lo + "° to " + hi + "°", curve(s.temps, w, 42, SUN)),
-      Spacer({ minLength: 0 }), strip("Chance of rain", most + "% at most", bars(s.rains, 100, w, 30, WET)),
-      Spacer({ minLength: 0 }), strip("Wind", "up to " + gust + " " + s.unit, bars(s.winds, Math.max(gust, 20), w, 24, "#FFFFFFB3")), Spacer({ height: 4 }), hours(w, wide ? 4 : 6));
+      Spacer({ minLength: 0 }), strip("Temperature", lo + "° to " + hi + "°", curve(s.temps, w, 38, SUN)),
+      Spacer({ minLength: 0 }), strip("Chance of rain", most + "% at most", bars(s.rains, 100, w, 26, WET)),
+      Spacer({ minLength: 0 }), strip("Wind", "up to " + gust + " " + s.unit, bars(s.winds, Math.max(gust, 20), w, 20, "#FFFFFFB3")), Spacer({ height: 4 }), hours(w, wide ? 4 : 6));
     if (f === "large") return VStack({ ...root, spacing: 0 }, main);
 
     // The days: each with its span on the scale of the week.
