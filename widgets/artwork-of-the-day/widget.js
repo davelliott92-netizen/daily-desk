@@ -1,4 +1,5 @@
-// Artwork of the Day: one public-domain painting a day from the Cleveland Museum of Art's open collection, whole, on a gallery wall.
+// Artwork of the Day: one work a day by the artists of data.json, whole, on a gallery wall. To add or drop an artist, change only data.json.
+// "works" have an openly released picture. "see" holds works in copyright: no picture, a link to the museum that shows them.
 const FULL = { maxWidth: "infinity", maxHeight: "infinity" };
 const system = ({ ground = { light: "#FFFFFF", dark: "#1F1F1F" }, well = { light: "#F4F4F4", dark: "#2C2C2C" }, ink = { light: "#1A1A1A", dark: "#EFEFEF" }, gray = { light: "#1A1A1AB3", dark: "#EFEFEFB3" }, accent = ink, muted = { light: "#1A1A1A9E", dark: "#EFEFEF8C" } } = {}) => {
   const t = (s, font, weight, o = {}) => Text(String(s), { font, weight, color: ink, lineLimit: 1, ...o }), pill = (label, color, { icon, font = 15, ...o }) => HStack({ spacing: 6, clip: "capsule", ...o }, icon ? Icon(icon, { font: 17, weight: "semibold", color }) : null, t(label, font, "semibold", { color, padding: { trailing: icon ? 4 : 0 } }));
@@ -29,11 +30,22 @@ const midnights = (now, n = 3) => Array.from({ length: n }, (_, i) => { const d 
 
 // Copy this line, and read values only by it: ctx.settings can be missing.
 const settingsOf = ctx => ctx.settings ?? Object.fromEntries(Object.entries(widget.settings).map(([key, s]) => [key, s.default]));
-const LEFT = { textAlign: "leading", maxWidth: "infinity", frameAlign: "leading" }, KINDS = { All: /./, European: /European/, American: /American/, Asian: /Asian|Japan|Chin|Korea/, Medieval: /Medieval/ };
+const LEFT = { textAlign: "leading", maxWidth: "infinity", frameAlign: "leading" };
 const { t, second, round, root } = system({ ground: { light: "#14604C", dark: "#0D4435" }, ink: "#FFFFFF", gray: "#FFFFFFD9", accent: "#FFFFFF", well: "#FFFFFF24", muted: "#FFFFFFC7" });
-const API = "https://openaccess-api.clevelandart.org/api/artworks/", LIST = API + "?cc0=1&has_image=1&type=Painting&currently_on_view=1&limit=1000&fields=id,title,department", FIELDS = "?fields=id,title,creation_date,creators,culture,technique,images,url,did_you_know";
-const mix = n => { n = Math.imul(n ^ (n >>> 15), 0x2c1b3c6d); n = Math.imul(n ^ (n >>> 12), 0x297a2d39); return (n ^ (n >>> 15)) >>> 0; };   // a fixed shuffle, so that neighbors in the catalog do not follow each other
+// "file" is a picture on Wikimedia Commons, or "cma:" and the number of a work in the Cleveland Museum of Art. "small" is a Commons picture of 960 px or less, which has no thumbnail.
+const place = (f, small) => { if (f.startsWith("cma:")) { const n = f.slice(4); return { src: "https://openaccess-cdn.clevelandart.org/" + n + "/" + n + "_web.jpg", url: "https://clevelandart.org/art/" + n }; }
+  const name = encodeURIComponent(f.slice(3)); return { src: "https://upload.wikimedia.org/wikipedia/commons/" + (small ? "" : "thumb/") + f[0] + "/" + f.slice(0, 2) + "/" + name + (small ? "" : "/960px-" + name), url: "https://commons.wikimedia.org/wiki/File:" + name }; };
+const at = (n, len) => ((n % len) + len) % len;
+// The n-th picture: the artists take turns, and each goes through all of their works before one comes again.
+const pick = (list, n) => { const on = list.filter(a => a.works.length), a = on[at(n, on.length)]; if (!a) return null;
+  const len = a.works.length, w = a.works[at(Math.floor(n / on.length) * (len % 7 ? 7 : len % 5 ? 5 : 11), len)]; return { title: w.title, by: a.name, date: w.date, a: w.shape, ...place(w.file, w.small) }; };
 const clean = s => String(s ?? "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+const artists = () => { const d = storage.get("data", null), arr = v => (Array.isArray(v) ? v : []);
+  return arr(d?.artists).filter(a => a && a.name).map(a => ({ name: clean(a.name), works: arr(a.works).filter(w => w && w.title && w.file && w.shape > 0).map(w => ({ title: clean(w.title), date: clean(w.date), file: String(w.file), shape: w.shape, small: w.small === true })),
+    see: arr(a.see).filter(w => w && w.title && /^https:/.test(w.url ?? "")).map(w => ({ title: clean(w.title), date: clean(w.date), url: w.url })) })); };
+// 1 picture and up to 6 works to see at a museum, each by another artist, for a day. Another one jumps far ahead in the turns, so that it is not tomorrow's.
+const choose = (list, day, more) => { const on = list.filter(a => a.see.length), n = day + more, k = Math.min(6, on.length);
+  return { more, art: pick(list, day + more * 31), see: Object.fromEntries(Array.from({ length: k }, (_, i) => { const a = on[at(n + i, on.length)]; return [i, { by: a.name, ...a.see[at(Math.floor((n + i) / on.length), a.see.length)] }]; })) }; };
 // "J. M. W. Turner" for a long name of a person. "Follower of ..." stays as it is.
 const short = n => (n.length <= 17 || / (of|or|the|and) |,/.test(n) ? n : n.split(" ").map((w, i, all) => (i < all.length - 1 ? w[0] + "." : w)).join(" "));
 // The largest box of the painting's own shape within w x h.
@@ -45,50 +57,40 @@ const lines = (title, n) => title.split(" ").reduce(([k, len], w) => (w.length >
 
 widget = {
   layout: 2,
-  settings: { category: { title: "Category", type: "list", choices: Object.keys(KINDS), default: "All", reload: true } },
-  perSettings: ["days"],
-  initialState: { days: {} },
-  refreshMinutes: 720,
+  settings: { category: { title: "Category", type: "list", choices: ["All", "European", "American", "Asian", "Medieval"], default: "All", hidden: true, reload: true } },
+  initialState: { shown: {} },
+  perSettings: ["shown"],
+  refreshMinutes: 60,
+  // Works out today and the 2 days to come. What "Show another" has put up for today stays.
   async load(ctx) {
-    const get = async (url, name) => { const r = await fetch(url); if (!r.ok) throw new Error("HTTP " + r.status + " for " + name + ": " + (await r.text()).slice(0, 200)); return (await r.json()).data; };
-    const kind = KINDS[settingsOf(ctx).category] ?? KINDS.All, today = dayOf(ctx.now, ctx.timeZone), old = ctx.state.days ?? {};
-    const ids = (await get(LIST, "the list")).filter(d => d.title && lines(d.title, 16) <= 2 && kind.test(d.department ?? "")).map(d => d.id).sort((x, y) => mix(x) - mix(y));
-    if (!ids.length) throw new Error("No paintings in the list");
-    const read = d => { const p = d.images?.web, fact = clean(d.did_you_know); return { title: clean(d.title), by: clean(d.creators?.[0]?.description).replace(/\s*\(.*$/, "") || clean(d.culture?.[0]).split(",")[0] || "Unknown artist", date: clean(d.creation_date), how: clean(d.technique).split(/[,;(]/)[0].trim(), src: p?.url, a: +(p?.width / p?.height).toFixed(3), url: d.url, fact: fact.length <= 150 ? fact : "" }; };
-    const good = p => p.src?.startsWith("https://openaccess-cdn.clevelandart.org/") && p.url?.startsWith("https://") && p.by.length <= 32 && short(p.by).length <= 17 && p.date.length <= 16 && p.a >= 0.6 && p.a <= 2;
-    // A day keeps its painting, also when the museum hangs a new one. If a work does not suit (a long scroll, no picture), the day takes another one.
-    const days = {}, wanted = [-5, -4, -3, -2, -1, 0, 1, 2].map(n => today + n);
-    for (const d of wanted) if (old[d]) days[d] = old[d];
-    for (let round = 0; round < 5; round++) await Promise.all(wanted.filter(d => !days[d]).map(async d => { const p = read(await get(API + ids[(d + round * 61) % ids.length] + FIELDS, "a painting")); if (good(p)) days[d] = p; }));
-    if (!Object.keys(days).length) throw new Error("No painting suits");
-    ctx.state.days = days;
+    const list = artists(), day = dayOf(ctx.now, ctx.timeZone), old = ctx.state.shown;
+    ctx.state.shown = Object.fromEntries([0, 1, 2].map(i => [day + i, choose(list, day + i, old[day + i]?.more ?? 0)]));
   },
-  actions: { async refresh(ctx) { await widget.load(ctx); } },
-  leftOut: { small: ["refresh"] },
+  actions: { another(ctx) { const day = dayOf(ctx.now, ctx.timeZone); ctx.state.shown[day] = choose(artists(), day, ((ctx.state.shown[day]?.more ?? 0) + 1) % 100); } },
+  leftOut: { small: ["another"] },
   timeline(ctx) { return midnights(ctx.now, 2); },
   extraWide: ctx => widget.render(ctx),
   render(ctx) {
-    const f = ctx.family, W = ctx.width - 40, H = ctx.height - 40, day = dayOf(ctx.now, ctx.timeZone), days = ctx.state.days, big = f !== "small" && f !== "medium";
-    const p = days[day] || days[Object.keys(days).filter(d => +d <= day).pop()], again = align => round("arrow-clockwise", "Refresh", "refresh", {}, { frameAlign: align });
+    const f = ctx.family, W = ctx.width - 40, H = ctx.height - 40, day = dayOf(ctx.now, ctx.timeZone), shown = ctx.state.shown, big = f !== "small" && f !== "medium";
+    const now = shown[day] ?? shown[Object.keys(shown).filter(d => +d <= day).pop()], p = now?.art, look = Object.values(now?.see ?? {}), again = align => round("shuffle", "Show another", "another", {}, { frameAlign: align });
     if (!p) return VStack({ ...root, align: "leading", spacing: 0 }, Icon("palette", { font: big ? 64 : 34, style: "duotone", color: "#FFFFFF", fill: "#F2B84B", label: "Painting" }), Spacer(), t("Artwork of the day", big ? 28 : 17, "bold", { lineLimit: 2, ...LEFT }),
-      f === "small" ? null : HStack({ height: 32 }, second(ctx.loadError ? "Museum not reached" : "On its way", 15, LEFT), again("trailing")));
-    const picture = (w, h, o) => { const [pw, ph] = within(p.a, w, h); return Image(p.src, { mode: "fill", media: true, width: pw, height: ph, label: p.title, ...o }); };
+      f === "small" ? null : HStack({ height: 32 }, second("No pictures yet", 15, LEFT)));
+    const picture = (w, h, o) => { const [pw, ph] = within(p.a, w, h); return Image(p.src, { mode: "fill", media: true, width: pw, height: ph, label: "Artwork of the day", ...o }); };
     const title = (w, h, sizes) => { const s = fit(p.title.length, w, h, sizes); return t(p.title, s, "bold", { lineLimit: Math.max(1, Math.floor((h + 3) / (s * 1.2 + 3))), minScale: 0.8, ...LEFT }); };
-    const by = font => t(big ? p.by : short(p.by), font, "regular", { minScale: 0.85, ...LEFT }), meta = font => second(p.date + (p.how && p.how.length <= 18 ? " · " + p.how : ""), font, { minScale: 0.85, ...LEFT });
+    const by = font => t(big ? p.by : short(p.by), font, "regular", { minScale: 0.85, ...LEFT }), meta = font => second(p.date + "", font, { minScale: 0.85, ...LEFT });
 
     if (f === "small") { const th = p.title.length > 16 ? 35 : 16; return VStack({ ...root, spacing: 0, padding: { horizontal: 4, bottom: 4, top: 0 } }, ZStack({ height: H - th - 24, width: W }, picture(W, H - th - 24)), Spacer({ minLength: 0 }),
       Link(p.url, VStack({ align: "leading", spacing: 4 }, t(p.title, 13, "semibold", { lineLimit: 2, minScale: 0.85, ...LEFT }), second(short(p.by), 13, { minScale: 0.85, ...LEFT })))); }
     if (f === "medium") { const [pw] = within(p.a, 140, H + 8), w = W + 4 - pw - 16; return HStack({ ...root, spacing: 16, padding: { trailing: 4 } }, Link(p.url, picture(140, H + 8)),
-      VStack({ align: "leading", spacing: 0, width: w, height: H }, Link(p.url, title(w, 78, lines(p.title, 8) <= 2 ? [28] : [20, 17]), { minHeight: 32, frameAlign: "topLeading" }), Spacer({ minLength: 0 }), HStack({ align: "bottom", spacing: 0, height: 42 }, VStack({ align: "leading", spacing: 8 }, by(short(p.by).length <= 13 ? 15 : 13), second(p.date, 13, LEFT)), again("bottomTrailing")))); }
+      VStack({ align: "leading", spacing: 0, width: w, height: H }, Link(p.url, title(w, 78, lines(p.title, 8) <= 2 ? [28] : [20, 17]), { height: 76, frameAlign: "topLeading" }), Spacer({ minLength: 0 }), HStack({ align: "bottom", spacing: 0, height: 42, frameAlign: "bottomLeading" }, VStack({ align: "leading", spacing: 8 }, by(short(p.by).length <= 13 ? 15 : 13), second(p.date, 13, LEFT)), again("bottomTrailing")))); }
 
-    // The days before, each a small picture that opens its page.
-    const before = (n, size) => HStack({ spacing: 8 }, [-1, -2, -3, -4, -5].map(d => days[day + d]).filter(Boolean).slice(0, n).map(q => Link(q.url, Image(q.src, { mode: "fill", media: true, width: size, height: size, label: q.title }))));
-    if (f === "extraWide") { const [pw] = within(p.a, 400, H + 8), w = W + 4 - pw - 28, n = Math.min(5, Math.floor((w + 8) / 64)); return HStack({ ...root, spacing: 28, padding: { trailing: 4 } }, Link(p.url, picture(400, H + 8)),
-      VStack({ align: "leading", spacing: 0, width: w, height: H }, HStack({ align: "top", spacing: 8 }, Link(p.url, title(w - 40, 108, [34, 28, 20])), again("topTrailing")), VStack({ align: "leading", spacing: 6, padding: { top: 12 } }, by(17), meta(15)),
-        p.fact ? second(p.fact, 15, { lineLimit: 5, minScale: 0.85, padding: { top: 16 }, ...LEFT }) : null, Spacer({ minLength: 0 }), second("Previous days", 13, { padding: { bottom: 8 } }), before(n, 56))); }
-    const xl = f === "extraLarge", ph = xl ? 264 : p.fact.length > 80 ? 174 : p.fact ? 188 : 224, small = Math.floor((W - 32) / 5);
-    return VStack({ ...root, spacing: 0, align: "leading", padding: { horizontal: 4, bottom: 4 } }, Link(p.url, ZStack({ width: W + 8, height: ph, margin: { horizontal: -4 } }, picture(W + 8, ph))), Spacer({ minLength: 0 }), HStack({ align: "top", spacing: 8 }, Link(p.url, VStack({ align: "leading", spacing: 6 }, title(W - 40, 51, p.title.length <= 15 ? [28] : [20, 17]), by(15), meta(15))), again("topTrailing")),
-       p.fact ? second(p.fact, 13, { lineLimit: 3, minScale: 0.85, padding: { top: 8 }, ...LEFT }) : null,
-      xl ? [Spacer({ minLength: 0 }), before(5, small)] : null);
+    // Works in copyright by artists of the list: words that open the museum's page.
+    const see = n => look.length ? VStack({ align: "leading", spacing: 0, ...LEFT }, second("See at the museum", 13, { height: 24, frameAlign: "topLeading" }), look.slice(0, n).map(q => Link(q.url, HStack({ spacing: 8, maxWidth: "infinity", height: 44 },
+      VStack({ align: "leading", spacing: 3, ...LEFT }, t(q.by, 15, "semibold", LEFT), second(q.title + (q.date ? ", " + q.date : ""), 13, LEFT)), Icon("arrow-up-right", { font: 17, color: "#FFFFFFD9", label: "Open the museum page" }))))) : null;
+    if (f === "extraWide") { const [pw] = within(p.a, 400, H + 8), w = W + 4 - pw - 28; return HStack({ ...root, spacing: 28, padding: { trailing: 4 } }, Link(p.url, picture(400, H + 8)),
+      VStack({ align: "leading", spacing: 0, width: w, height: H }, HStack({ align: "top", spacing: 8, height: 88, frameAlign: "topLeading" }, Link(p.url, title(w - 40, 88, [28, 20])), again("topTrailing")), VStack({ align: "leading", spacing: 6, height: 48, frameAlign: "topLeading" }, by(17), meta(15)), Spacer({ minLength: 0 }), see(3))); }
+    const xl = f === "extraLarge", ph = xl ? 256 : look.length ? 156 : 224;
+    return VStack({ ...root, spacing: 0, align: "leading", padding: { horizontal: 4, bottom: 4 } }, Link(p.url, ZStack({ width: W + 8, height: ph, margin: { horizontal: -4 } }, picture(W + 8, ph))), Spacer({ minLength: 0 }),
+      HStack({ align: "top", spacing: 8, height: 82, frameAlign: "topLeading" }, Link(p.url, VStack({ align: "leading", spacing: 6 }, title(W - 40, 34, p.title.length <= 15 ? [28] : [20, 17]), by(15), meta(15))), again("topTrailing")), Spacer({ minLength: 0 }), see(xl ? 3 : 1));
   },
 };
