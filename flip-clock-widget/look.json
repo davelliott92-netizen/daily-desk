@@ -1,0 +1,8 @@
+{"level": 3, "use": "personal", "core": "the current time as hours and minutes on split-flap cards, on a background colour the person picks; date as a quiet second", "asked": "simple flip clock with different background colour options", "theme": true, "build": "word",
+"things": ["split-flap station board", "bedside flip clock", "desk calendar with leaves", "scoreboard cards", "enamel paint chart", "airport departures row"],
+"ideas": [
+{"name": "Bedside flip", "body": "two wide near-black cards split by a hinge line", "holds": "left card the hour, right card the minutes", "detail": "no casing, no screws, no gloss", "own": true, "ground": "#1F4E8C, #17181B, #FFFFFF, dark twin #173A69", "type": "default", "rows": "date in one line under the cards", "fit": 5},
+{"name": "Station board", "body": "four narrow flaps in a row", "holds": "each flap one digit", "detail": "no board frame", "own": true, "ground": "#17181B, #2A2C31, #FFFFFF, dark twin #101114", "type": "default", "rows": "day and date as smaller flaps", "fit": 4},
+{"name": "Paint chart", "body": "colour field with white cards", "holds": "field is the chosen colour, cards the time", "detail": "no swatch names", "ground": "#1E6B4F, #FFFFFF, #17181B, dark twin #154C38", "type": "rounded", "rows": "date in white on the field", "fit": 4},
+{"name": "Quiet digits", "body": "white ground, ink digits, one fine split line", "holds": "big digits the time", "detail": "no cards", "ground": "#FFFFFF, #17181B, #6B6F76, dark twin #17181B", "type": "default", "rows": "date in gray", "fit": 3, "calm": true}
+]}
