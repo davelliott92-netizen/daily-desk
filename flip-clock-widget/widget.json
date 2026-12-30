@@ -1,8 +1,8 @@
 {
- "skill": "97be1c24.3caa27e0",
+ "skill": "97be1c24.a60b464e",
  "harness": "1.1",
  "name": "Flip Clock",
- "prompt": "A simple widget for my iPad that is a flip clock with different background colour options. 24 hours like a proper flip clock, with a flipper for each number. Fonts and colours inspired by Braun and Dieter Rams",
+ "prompt": "A simple widget for my iPad that is a flip clock with different background colour options. 24 hours like a proper flip clock, with a flipper for each number. Fonts and colours inspired by Braun and Dieter Rams. The flaps keep the correct ratio to the numbers, so it always looks like a flip clock, and the dial shows in every size",
  "look": {
   "level": 3,
   "style": "Four flaps and dial",

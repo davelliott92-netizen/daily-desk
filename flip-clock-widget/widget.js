@@ -36,13 +36,16 @@ const plan = (w, h) => {
   return { at, block, bar, shape: (d, fill, o) => Path({ d: d.flat(), width: w, height: h, fill, ...o }) };
 };
 
-// rows of flaps, flap height, gap between flaps, gap between hours and minutes, digit size, date size, slot between the leaves, scale height
+// Every flap is 1.4 times as tall as it is wide, and its digit fills the same share of it, in each size.
+const RATIO = 1.4, DIGIT = 0.82;
+// rows of flaps, flap height, gap between flaps, gap between hours and minutes (0: what is left of the width), slot between the leaves,
+// top and height of the dial, where the date stands, its font
 const SIZES = {
-  small: { rows: 1, fh: 86, gap: 3, mid: 11, digit: 38, date: 13, slot: 2 },
-  medium: { rows: 1, fh: 98, gap: 4, mid: 22, digit: 80, date: 15, slot: 2 },
-  large: { rows: 2, fh: 118, gap: 6, mid: 6, digit: 96, date: 17, slot: 3, scale: 16 },
-  extraLarge: { rows: 2, fh: 208, gap: 6, mid: 6, digit: 164, date: 17, slot: 4, scale: 24 },
-  extraWide: { rows: 1, fh: 232, gap: 6, mid: 34, digit: 190, date: 20, slot: 4, scale: 24 },
+  small: { rows: 1, fh: 41, gap: 3, mid: 0, slot: 1.5, top: 66, dial: 20, date: "below", font: 13 },
+  medium: { rows: 1, fh: 80, gap: 4, mid: 14, slot: 2, top: 104, dial: 22, date: "beside", font: 15 },
+  large: { rows: 2, fh: 126, gap: 6, mid: 0, slot: 3, top: 296, dial: 26, date: "beside", font: 17 },
+  extraLarge: { rows: 2, fh: 212, gap: 6, mid: 0, slot: 4, top: 456, dial: 26, date: "below", font: 17 },
+  extraWide: { rows: 1, fh: 228, gap: 6, mid: 0, slot: 4, top: 254, dial: 26, date: "below", font: 20 },
 };
 
 widget = {
@@ -62,28 +65,36 @@ widget = {
     const d = new Date(ctx.now), two = n => String(n).padStart(2, "0"), time = two(d.getHours()) + two(d.getMinutes());
     const today = dayAt(d.getFullYear(), d.getMonth() + 1, d.getDate());
     const f = ctx.family, s = SIZES[f] ?? SIZES.small, W = ctx.width - 32, H = ctx.height - 32;
-    const { at, block, bar, shape } = plan(W, H), r = { small: 4, medium: 6 }[f] ?? 8;
+    const { at, block, bar, shape } = plan(W, H), r = { small: 3, medium: 6 }[f] ?? 8;
 
     // The four flaps: 1 row of 4, or hours over minutes.
-    const perRow = 4 / s.rows, extra = s.rows === 1 ? s.mid - s.gap : 0, fw = (W - s.gap * (perRow - 1) - extra) / perRow;
-    const spots = [0, 1, 2, 3].map(i => ({ x: (i % perRow) * (fw + s.gap) + (i > 1 ? extra : 0), y: Math.floor(i / perRow) * (s.fh + s.gap) }));
-    const digit = ({ x, y }, i) => Text(time[i], { id: "flap" + i + time[i], font: s.digit, weight: "medium", color: flap.digit, lineLimit: 1, width: fw, height: s.fh, offset: { x, y }, accentable: true, transition: "push:top", animation: { curve: "snappy", duration: 0.5, value: time[i] } });
+    const fw = s.fh / RATIO, one = s.rows === 1, mid = s.mid || W - 4 * fw - 2 * s.gap;
+    const spots = [0, 1, 2, 3].map(i => one ? { x: i * (fw + s.gap) + (i > 1 ? mid - s.gap : 0), y: 0 } : { x: (i % 2) * (fw + s.gap), y: Math.floor(i / 2) * (s.fh + s.gap) });
+    const digit = ({ x, y }, i) => Text(time[i], { id: "flap" + i + time[i], font: Math.round(s.fh * DIGIT), weight: "medium", color: flap.digit, lineLimit: 1, width: fw, height: s.fh, offset: { x, y }, accentable: true, transition: "push:top", animation: { curve: "snappy", duration: 0.5, value: time[i] } });
 
-    // The signal: a dot between hours and minutes, or the needle of a scale from 0 to 24 hours with a long tick each 6 hours.
-    const top = s.rows * (s.fh + s.gap) - s.gap + 20, left = 4, span = W - 8, hour = d.getHours() + d.getMinutes() / 60, dot = f === "small" ? 5 : 8;
-    const ticks = s.scale && Array.from({ length: 25 }, (_, i) => { const tall = i % 6 ? s.scale / 2 : s.scale; return [["M", ...at(left + span * i / 24, top + s.scale - tall)], ["L", ...at(left + span * i / 24, top + s.scale)]]; });
-    const mark = s.scale ? bar(left + span * hour / 24 - 2, top - 4, 4, s.scale + 4) : [["A", ...at(spots[2].x - s.mid / 2, s.fh / 2), short(dot / 2 / Math.min(W, H)), 0, 360], ["Z"]];
+    // The dial: 0 to 24 hours from edge to edge, a long tick each 6 hours. The needle is the time now.
+    const left = 4, span = W - 8, hour = d.getHours() + d.getMinutes() / 60, pin = f === "small" ? 2.5 : 4;
+    const ticks = Array.from({ length: 25 }, (_, i) => { const x = left + span * i / 24; return [["M", ...at(x, s.top + (i % 6 ? s.dial / 2 : 4))], ["L", ...at(x, s.top + s.dial)]]; });
+    const needle = bar(left + span * hour / 24 - pin / 2, s.top, pin, s.dial);
 
-    const words = sayDay(today, ctx.locale, f === "small" ? undefined : { weekday: "long", month: "long", day: "numeric" });
+    // The date: 1 line under the dial, or a narrow column beside the flaps.
+    const say = options => sayDay(today, ctx.locale, options), beside = s.date === "beside", words = say(f === "small" ? undefined : { weekday: "long", month: "long", day: "numeric" });
+    const size = f === "medium" ? "short" : "long", column = [say({ weekday: size }), partsOf(today).n, say({ month: size })].join("\n");
+    const edge = (one ? spots[3].x : spots[1].x) + fw + (f === "medium" ? 14 : 20), flaps = s.rows * (s.fh + s.gap) - s.gap;
+    const note = (words, o) => Text(words, { font: s.font, weight: "medium", color: ink, lineLimit: 1, ...o });
+    const week = o => f === "small" || f === "medium" ? null : note("Week " + weekNumber(today), { color: { color: ink, opacity: 0.7 }, ...o });
     return ZStack({ containerBackground: { linear: [ground, ground] }, tint: signal, color: ink, align: "topLeading", maxWidth: "infinity", maxHeight: "infinity", frameAlign: "topLeading", label: time.slice(0, 2) + ":" + time.slice(2) + ", " + words },
       shape(spots.map(p => block(p.x, p.y, fw, s.fh, r)), flap.bottom),
       shape(spots.map(p => block(p.x, p.y, fw, s.fh / 2, r, 0)), flap.top),
       spots.map(digit),
       shape(spots.map(p => bar(p.x, p.y + s.fh / 2 - s.slot / 2, fw, s.slot)), ground),
-      ticks ? shape(ticks, undefined, { stroke: ink, lineWidth: 1, opacity: 0.6 }) : null,
-      shape([mark], signal),
-      Text(words, { font: s.date, weight: "medium", color: ink, lineLimit: 1, minScale: 0.8, width: s.scale ? W - 88 : W - 8, height: H - 4, frameAlign: "bottomLeading", offset: { x: 4, y: 0 } }),
-      s.scale ? Text("Week " + weekNumber(today), { font: s.date, weight: "medium", color: { color: ink, opacity: 0.7 }, lineLimit: 1, width: W - 8, height: H - 4, frameAlign: "bottomTrailing", offset: { x: 4, y: 0 } }) : null);
+      shape(ticks, undefined, { stroke: ink, lineWidth: 1, opacity: 0.6 }),
+      shape([needle], signal),
+      beside
+        ? [note(column, { lineLimit: 3, lineGap: 3, minScale: 0.8, width: W - edge - 4, height: flaps - 8, frameAlign: "topLeading", offset: { x: edge, y: 4 } }),
+          week({ width: W - edge - 4, height: flaps - 8, frameAlign: "bottomLeading", offset: { x: edge, y: 4 } })]
+        : [note(words, { minScale: 0.8, width: f === "small" ? W - 8 : W - 88, height: H - 4, frameAlign: "bottomLeading", offset: { x: 4, y: 0 } }),
+          week({ width: W - 8, height: H - 4, frameAlign: "bottomTrailing", offset: { x: 4, y: 0 } })]);
   },
   extraWide: ctx => widget.render(ctx),
 };
