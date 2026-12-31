@@ -1,5 +1,5 @@
 // Artwork of the Day: one work a day by the artists of data.json, whole, on a gallery wall. To add or drop an artist, change only data.json.
-// "works" have an openly released picture. "see" holds works in copyright: no picture, a link to the museum that shows them.
+// "works" have an openly released picture: [title, date, width / height, file, 1 if it is small]. "see" holds works in copyright, [title, date, address]: no picture, a link to the museum that shows them.
 const FULL = { maxWidth: "infinity", maxHeight: "infinity" };
 const system = ({ ground = { light: "#FFFFFF", dark: "#1F1F1F" }, well = { light: "#F4F4F4", dark: "#2C2C2C" }, ink = { light: "#1A1A1A", dark: "#EFEFEF" }, gray = { light: "#1A1A1AB3", dark: "#EFEFEFB3" }, accent = ink, muted = { light: "#1A1A1A9E", dark: "#EFEFEF8C" } } = {}) => {
   const t = (s, font, weight, o = {}) => Text(String(s), { font, weight, color: ink, lineLimit: 1, ...o }), pill = (label, color, { icon, font = 15, ...o }) => HStack({ spacing: 6, clip: "capsule", ...o }, icon ? Icon(icon, { font: 17, weight: "semibold", color }) : null, t(label, font, "semibold", { color, padding: { trailing: icon ? 4 : 0 } }));
@@ -41,8 +41,9 @@ const pick = (list, n) => { const on = list.filter(a => a.works.length), a = on[
   const len = a.works.length, w = a.works[at(Math.floor(n / on.length) * (len % 7 ? 7 : len % 5 ? 5 : 11), len)]; return { title: w.title, by: a.name, date: w.date, a: w.shape, ...place(w.file, w.small) }; };
 const clean = s => String(s ?? "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
 const artists = () => { const d = storage.get("data", null), arr = v => (Array.isArray(v) ? v : []);
-  return arr(d?.artists).filter(a => a && a.name).map(a => ({ name: clean(a.name), works: arr(a.works).filter(w => w && w.title && w.file && w.shape > 0).map(w => ({ title: clean(w.title), date: clean(w.date), file: String(w.file), shape: w.shape, small: w.small === true })),
-    see: arr(a.see).filter(w => w && w.title && /^https:/.test(w.url ?? "")).map(w => ({ title: clean(w.title), date: clean(w.date), url: w.url })) })); };
+  return arr(d?.artists).filter(a => a && a.name).map(a => ({ name: clean(a.name),
+    works: arr(a.works).filter(Array.isArray).map(([title, date, shape, file, small]) => ({ title: clean(title), date: clean(date), shape, file: String(file ?? ""), small: small === 1 })).filter(w => w.title && w.file && w.shape > 0),
+    see: arr(a.see).filter(Array.isArray).map(([title, date, url]) => ({ title: clean(title), date: clean(date), url })).filter(w => w.title && /^https:/.test(w.url ?? "")) })); };
 // 1 picture and up to 6 works to see at a museum, each by another artist, for a day. Another one jumps far ahead in the turns, so that it is not tomorrow's.
 const choose = (list, day, more) => { const on = list.filter(a => a.see.length), n = day + more, k = Math.min(6, on.length);
   return { more, art: pick(list, day + more * 31), see: Object.fromEntries(Array.from({ length: k }, (_, i) => { const a = on[at(n + i, on.length)]; return [i, { by: a.name, ...a.see[at(Math.floor((n + i) / on.length), a.see.length)] }]; })) }; };
